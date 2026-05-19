@@ -473,8 +473,10 @@ button {
   border: 1px solid var(--line);
   border-radius: 16px;
   padding: 10px;
-  background: rgba(255, 255, 255, 0.98);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.14);
+  background:
+    radial-gradient(circle at 14% 0%, rgba(111, 143, 136, 0.1), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(248, 247, 244, 0.98));
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.16);
 }
 
 .calendar-panel[hidden] {
@@ -486,6 +488,8 @@ button {
   grid-template-columns: 28px 1fr;
   align-items: center;
   gap: 6px;
+  border-bottom: 1px solid var(--line-soft);
+  padding-bottom: 6px;
 }
 
 .month-switcher {
@@ -510,6 +514,11 @@ button {
   line-height: 1;
 }
 
+.plain-button:hover,
+.icon-button:hover {
+  background: rgba(111, 143, 136, 0.1);
+}
+
 .weekday-row,
 .calendar-grid {
   display: grid;
@@ -520,6 +529,7 @@ button {
 .weekday-row {
   color: var(--muted);
   font-size: 11px;
+  font-weight: 700;
   text-align: center;
 }
 
@@ -533,18 +543,27 @@ button {
   display: grid;
   min-height: 32px;
   place-items: center;
-  border-radius: 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
+  font-weight: 600;
+}
+
+.day-cell:not(.blank):hover {
+  background: rgba(111, 143, 136, 0.08);
 }
 
 .day-cell.today {
-  background: rgba(111, 143, 136, 0.12);
+  background: rgba(111, 143, 136, 0.13);
+  color: #425f59;
 }
 
 .day-cell.selected {
-  outline: 1.5px solid rgba(111, 143, 136, 0.58);
+  border-color: rgba(111, 143, 136, 0.48);
+  background: rgba(111, 143, 136, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.72);
 }
 
 .day-cell.has-task span {
@@ -554,11 +573,12 @@ button {
 .day-cell.has-task::after {
   position: absolute;
   right: 7px;
-  bottom: 6px;
-  width: 5px;
-  height: 5px;
+  bottom: 5px;
+  left: 7px;
+  height: 3px;
   border-radius: 999px;
   content: "";
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.82);
 }
 
 .day-cell.tone-urgent::after {
@@ -579,13 +599,14 @@ button {
 
 .selected-day {
   border-top: 1px solid var(--line);
-  padding-top: 8px;
+  padding-top: 9px;
 }
 
 .selected-date-title {
   margin: 0 0 6px;
   color: var(--muted);
   font-size: 12px;
+  font-weight: 700;
 }
 
 .selected-date-list {
@@ -598,11 +619,15 @@ button {
 .selected-task {
   display: block;
   border-radius: 9px;
-  padding: 6px 8px;
-  background: rgba(118, 118, 128, 0.08);
+  padding: 7px 9px;
+  background: rgba(111, 143, 136, 0.08);
   color: var(--text);
   cursor: pointer;
   text-align: left;
+}
+
+.selected-task:hover {
+  background: rgba(111, 143, 136, 0.13);
 }
 
 .selected-task span {

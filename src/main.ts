@@ -48,9 +48,11 @@ let editingId: string | null = null;
 let calendarBase = new Date();
 let selectedCalendarDate: string | null = null;
 let dailyRefreshTimer: number | null = null;
+let layoutLocked = false;
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
 const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
+const lockLayoutButton = mustQuery<HTMLButtonElement>("#lock-layout-button");
 const dragZone = mustQuery<HTMLElement>("#drag-zone");
 const hideWindowButton = mustQuery<HTMLButtonElement>("#hide-window-button");
 const maximizeWindowButton = mustQuery<HTMLButtonElement>("#maximize-window-button");
@@ -255,6 +257,9 @@ function resetForm(): void {
 }
 
 async function ensureSurface(surface: Surface): Promise<void> {
+  if (layoutLocked) {
+    return;
+  }
   await invoke("ensure_surface_size", { surface }).catch((error) => setStatus(String(error), true));
 }
 
@@ -537,6 +542,7 @@ function bindMainEvents(): void {
 
   addButton.addEventListener("click", () => void openCreateDialog());
   calendarButton.addEventListener("click", () => void toggleCalendar());
+  lockLayoutButton.addEventListener("click", toggleLayoutLock);
   dragZone.addEventListener("pointerdown", (event) => {
     if (event.button === 0) {
       void invoke("start_window_drag");
@@ -668,6 +674,13 @@ function bindKeyboardEvents(): void {
 
 function bindResizeEvents(): void {
   window.addEventListener("resize", updateTaskOverflowState);
+}
+
+function toggleLayoutLock(): void {
+  layoutLocked = !layoutLocked;
+  lockLayoutButton.classList.toggle("is-locked", layoutLocked);
+  lockLayoutButton.setAttribute("aria-pressed", String(layoutLocked));
+  lockLayoutButton.setAttribute("aria-label", layoutLocked ? "解锁窗口位置" : "锁定窗口位置");
 }
 
 function updateTaskOverflowState(): void {

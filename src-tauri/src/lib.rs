@@ -14,8 +14,13 @@ use tauri::{
     WebviewWindow, Window, WindowEvent,
 };
 use windows_sys::Win32::{
-    Foundation::{GetLastError, ERROR_ALREADY_EXISTS},
+    Foundation::{GetLastError, ERROR_ALREADY_EXISTS, RECT},
+    Graphics::{
+        Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
+        Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+    },
     System::Threading::{CreateMutexExW, CREATE_MUTEX_INITIAL_OWNER, SYNCHRONIZATION_SYNCHRONIZE},
+    UI::WindowsAndMessaging::GetWindowRect,
 };
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
@@ -301,14 +306,11 @@ fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
         .map_err(|err| format!("Cannot start window drag: {err}"))
 }
 
-#[tauri::command]
-fn reset_window_position(window: tauri::WebviewWindow) -> Result<(), String> {
-    let app = window.app_handle().clone();
-    center_window_on_monitor(&window)?;
-    save_window_layout(&app, &window)
-}
-
 fn snap_webview_window_to_horizontal_edge(window: &tauri::WebviewWindow) -> Result<(), String> {
+    if snap_webview_window_to_native_edge(window)? {
+        return Ok(());
+    }
+
     let monitor = window
         .current_monitor()
         .map_err(|err| format!("Cannot get current monitor: {err}"))?
@@ -331,6 +333,10 @@ fn snap_webview_window_to_horizontal_edge(window: &tauri::WebviewWindow) -> Resu
 }
 
 fn snap_window_to_horizontal_edge(window: &Window) -> Result<(), String> {
+    if snap_window_to_native_edge(window)? {
+        return Ok(());
+    }
+
     let monitor = window
         .current_monitor()
         .map_err(|err| format!("Cannot get current monitor: {err}"))?
@@ -374,6 +380,101 @@ fn snapped_x(
     }
 
     None
+}
+
+#[cfg(windows)]
+fn snap_webview_window_to_native_edge(window: &tauri::WebviewWindow) -> Result<bool, String> {
+    let hwnd = window.hwnd().map_err(|err| format!("Cannot get hwnd: {err}"))?;
+    let Some(x) = native_snapped_x(hwnd.0 as _)? else {
+        return Ok(false);
+    };
+    let position = window
+        .outer_position()
+        .map_err(|err| format!("Cannot get window position: {err}"))?;
+
+    window
+        .set_position(PhysicalPosition::new(x, position.y))
+        .map_err(|err| format!("Cannot snap window: {err}"))?;
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn snap_window_to_native_edge(window: &Window) -> Result<bool, String> {
+    let hwnd = window.hwnd().map_err(|err| format!("Cannot get hwnd: {err}"))?;
+    let Some(x) = native_snapped_x(hwnd.0 as _)? else {
+        return Ok(false);
+    };
+    let position = window
+        .outer_position()
+        .map_err(|err| format!("Cannot get window position: {err}"))?;
+
+    window
+        .set_position(PhysicalPosition::new(x, position.y))
+        .map_err(|err| format!("Cannot snap window: {err}"))?;
+    Ok(true)
+}
+
+#[cfg(not(windows))]
+fn snap_webview_window_to_native_edge(_: &tauri::WebviewWindow) -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(not(windows))]
+fn snap_window_to_native_edge(_: &Window) -> Result<bool, String> {
+    Ok(false)
+}
+
+#[cfg(windows)]
+fn native_snapped_x(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Option<i32>, String> {
+    let threshold = 36;
+    let mut window_rect = empty_rect();
+    let mut frame_rect = empty_rect();
+    let mut monitor_info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        rcMonitor: empty_rect(),
+        rcWork: empty_rect(),
+        dwFlags: 0,
+    };
+
+    let got_window_rect = unsafe { GetWindowRect(hwnd, &mut window_rect) } != 0;
+    let got_frame_rect = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            &mut frame_rect as *mut RECT as *mut _,
+            std::mem::size_of::<RECT>() as u32,
+        )
+    } >= 0;
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    let got_monitor =
+        !monitor.is_null() && unsafe { GetMonitorInfoW(monitor, &mut monitor_info) } != 0;
+
+    if !got_window_rect || !got_frame_rect || !got_monitor {
+        return Ok(None);
+    }
+
+    let monitor_left = monitor_info.rcMonitor.left;
+    let monitor_right = monitor_info.rcMonitor.right;
+
+    if (frame_rect.left - monitor_left).abs() <= threshold {
+        return Ok(Some(window_rect.left + monitor_left - frame_rect.left));
+    }
+
+    if (frame_rect.right - monitor_right).abs() <= threshold {
+        return Ok(Some(window_rect.left + monitor_right - frame_rect.right));
+    }
+
+    Ok(None)
+}
+
+#[cfg(windows)]
+fn empty_rect() -> RECT {
+    RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    }
 }
 
 fn set_auto_start(enabled: bool) -> Result<(), String> {
@@ -432,6 +533,7 @@ pub fn run() {
                 .text("show", "显示")
                 .text("settings", "设置")
                 .text("hide", "隐藏")
+                .text("reset", "复位窗口")
                 .separator()
                 .text("quit", "退出")
                 .build()?;
@@ -466,6 +568,14 @@ pub fn run() {
                     let _ = window.show();
                     let _ = window.set_focus();
                     let _ = window.emit("open-settings", ());
+                }
+            }
+            "reset" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = center_window_on_monitor(&window);
+                    let _ = save_window_layout(app, &window);
+                    let _ = window.set_focus();
                 }
             }
             "hide" => {
@@ -513,8 +623,7 @@ pub fn run() {
             hide_window,
             minimize_window,
             toggle_maximize,
-            start_window_drag,
-            reset_window_position
+            start_window_drag
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

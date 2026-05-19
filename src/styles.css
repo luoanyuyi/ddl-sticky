@@ -69,20 +69,21 @@ button {
 
 .window-chrome {
   position: relative;
-  display: grid;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   min-height: 18px;
 }
 
 .drag-zone {
   position: absolute;
-  inset: -8px 54px -4px -10px;
+  inset: -8px 64px -4px 64px;
   cursor: move;
 }
 
 .window-controls {
-  position: absolute;
-  top: -2px;
-  right: -2px;
+  position: relative;
+  z-index: 1;
   display: flex;
   gap: 4px;
   opacity: 0;
@@ -164,14 +165,14 @@ button {
 .task-list {
   display: grid;
   gap: 2px;
-  padding: 0 0 68px;
+  padding: 0 0 20px;
 }
 
 .task-row {
   --battery-scale: 1;
   position: relative;
   display: grid;
-  grid-template-columns: 20px 1fr;
+  grid-template-columns: 1fr 20px;
   align-items: center;
   min-height: 34px;
   gap: 7px;
@@ -187,9 +188,9 @@ button {
 .task-row::before,
 .task-row::after {
   position: absolute;
-  right: 8px;
+  right: 32px;
   bottom: 1px;
-  left: 32px;
+  left: 8px;
   height: 1px;
   border-radius: 999px;
   content: "";
@@ -225,6 +226,7 @@ button {
   border-radius: 999px;
   background: transparent;
   cursor: pointer;
+  justify-self: end;
 }
 
 .check-button:hover {
@@ -286,37 +288,53 @@ button {
   font-weight: 700;
 }
 
+.days-number {
+  color: inherit;
+}
+
 .priority-label {
   margin-left: 6px;
   font-size: 0.92em;
   font-weight: 700;
 }
 
-.battery-calm .task-days {
+.battery-calm .days-number,
+.battery-calm .priority-label {
   color: var(--accent);
 }
 
-.battery-watch .task-days {
+.battery-watch .days-number,
+.battery-watch .priority-label {
   color: var(--watch);
 }
 
-.battery-urgent .task-days,
-.overdue .task-days {
+.battery-urgent .days-number,
+.battery-urgent .priority-label,
+.overdue .days-number,
+.overdue .priority-label {
   color: var(--urgent);
 }
 
 .task-completing {
-  animation: complete-row 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: complete-row 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .task-completing .task-title {
-  text-decoration: line-through;
-  text-decoration-thickness: 1px;
-  text-decoration-color: rgba(31, 31, 29, 0.42);
+  background-image: linear-gradient(rgba(31, 31, 29, 0.42), rgba(31, 31, 29, 0.42));
+  background-position: 0 55%;
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  transition: background-size 180ms ease;
+}
+
+.task-completing .task-content {
+  transform: translateX(6px);
+  transition: transform 260ms ease;
 }
 
 .task-completing::after {
-  width: 0;
+  transform: scaleX(0);
+  transition: transform 300ms ease;
 }
 
 @keyframes complete-row {
@@ -325,32 +343,31 @@ button {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
-  55% {
+  58% {
     max-height: 64px;
-    opacity: 0.74;
-    transform: translateY(4px) scale(0.985);
+    opacity: 0.58;
+    transform: translateY(6px) scale(0.99);
   }
   100% {
     max-height: 0;
     opacity: 0;
     padding-top: 0;
     padding-bottom: 0;
-    transform: translateY(12px) scale(0.97);
+    transform: translateY(14px) scale(0.985);
   }
 }
 
 .quick-actions {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  display: grid;
-  gap: 7px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
 }
 
 .add-button,
 .calendar-button {
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
   cursor: pointer;
 }
 
@@ -358,8 +375,8 @@ button {
   border-radius: 999px;
   background: rgba(111, 143, 136, 0.14);
   color: var(--accent);
-  font-size: 21px;
-  line-height: 24px;
+  font-size: 16px;
+  line-height: 18px;
 }
 
 .calendar-button {
@@ -371,9 +388,9 @@ button {
 
 .calendar-button span {
   position: relative;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--muted);
+  width: 12px;
+  height: 12px;
+  border: 1.4px solid var(--muted);
   border-radius: 3px;
 }
 

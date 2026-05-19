@@ -315,11 +315,18 @@ function renderActiveTask(task: Task): HTMLElement {
   const days = formatDaysText(task.deadline);
   const countdown = document.createElement("span");
   countdown.className = "task-days";
-  countdown.append(`${days.prefix}${days.number}${days.suffix}`, priorityBadge(task.priority));
+  countdown.append(days.prefix, emphasis(days.number), days.suffix, priorityBadge(task.priority));
 
   content.append(title, date, countdown);
-  item.append(checkbox, content);
+  item.append(content, checkbox);
   return item;
+}
+
+function emphasis(text: string): HTMLElement {
+  const element = document.createElement("span");
+  element.className = "days-number";
+  element.textContent = text;
+  return element;
 }
 
 function priorityBadge(priority: Priority): HTMLElement {

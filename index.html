@@ -9,6 +9,12 @@
   <body>
     <main class="shell">
       <div class="window-chrome">
+        <div class="quick-actions" aria-label="快捷操作">
+          <button id="add-button" class="add-button" type="button" aria-label="添加待办">+</button>
+          <button id="calendar-button" class="calendar-button" type="button" aria-label="打开日历">
+            <span aria-hidden="true"></span>
+          </button>
+        </div>
         <div id="drag-zone" class="drag-zone" aria-label="拖动窗口"></div>
         <div class="window-controls" aria-label="窗口控制">
           <button id="hide-window-button" class="control-minimize" type="button" aria-label="隐藏"></button>
@@ -45,13 +51,6 @@
           <div id="selected-date-list" class="selected-date-list"></div>
         </div>
       </section>
-
-      <div class="quick-actions" aria-label="快捷操作">
-        <button id="calendar-button" class="calendar-button" type="button" aria-label="打开日历">
-          <span aria-hidden="true"></span>
-        </button>
-        <button id="add-button" class="add-button" type="button" aria-label="添加待办">+</button>
-      </div>
 
       <p id="status" class="status" aria-live="polite"></p>
     </main>

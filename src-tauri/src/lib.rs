@@ -404,6 +404,8 @@ pub fn run() {
             tray.build(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 restore_window_layout(app.handle(), &window);
+                let _ = window.show();
+                let _ = window.set_focus();
             }
             Ok(())
         })

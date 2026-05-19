@@ -29,11 +29,11 @@ type AppSettings = {
 
 type Surface = "task" | "calendar" | "settings";
 
-const priorityMeta: Record<Priority, { label: string; rank: number }> = {
-  urgent: { label: "紧急", rank: 0 },
-  high: { label: "高", rank: 1 },
-  medium: { label: "中", rank: 2 },
-  low: { label: "低", rank: 3 },
+const priorityMeta: Record<Priority, { rank: number }> = {
+  urgent: { rank: 0 },
+  high: { rank: 1 },
+  medium: { rank: 2 },
+  low: { rank: 3 },
 };
 
 let store: Store = { active: [], history: [] };
@@ -164,13 +164,17 @@ function getDisplayState(task: Task): { percent: number; tone: BatteryTone } {
   };
   const percent = Math.max(0, Math.min(100, Math.round(timePercent - priorityPenalty[task.priority] * 0.55)));
 
-  if (score >= 70 || getDayDiff(task.deadline) < 0) {
-    return { percent, tone: "urgent" };
+  return { percent, tone: getToneFromScore(score, task.deadline) };
+}
+
+function getToneFromScore(score: number, deadline: string): BatteryTone {
+  if (score >= 70 || getDayDiff(deadline) < 0) {
+    return "urgent";
   }
   if (score >= 40) {
-    return { percent, tone: "watch" };
+    return "watch";
   }
-  return { percent, tone: "calm" };
+  return "calm";
 }
 
 function sortActive(tasks: Task[]): Task[] {
@@ -354,9 +358,13 @@ function renderActiveTask(task: Task): HTMLElement {
   const days = formatDaysText(task.deadline);
   const countdown = document.createElement("span");
   countdown.className = "task-days";
-  countdown.append(days.prefix, emphasis(days.number), days.suffix, priorityBadge(task.priority));
+  countdown.append(days.prefix, emphasis(days.number), days.suffix);
 
-  content.append(title, date, countdown);
+  const meta = document.createElement("span");
+  meta.className = "task-meta";
+  meta.append(date, countdown);
+
+  content.append(title, meta);
   item.append(content, checkbox);
   return item;
 }
@@ -365,13 +373,6 @@ function emphasis(text: string): HTMLElement {
   const element = document.createElement("span");
   element.className = "days-number";
   element.textContent = text;
-  return element;
-}
-
-function priorityBadge(priority: Priority): HTMLElement {
-  const element = document.createElement("span");
-  element.className = "priority-label";
-  element.textContent = priorityMeta[priority].label;
   return element;
 }
 
@@ -460,16 +461,13 @@ function renderSelectedDate(): void {
   for (const task of tasks) {
     const item = document.createElement("button");
     item.type = "button";
-    item.className = `selected-task priority-${task.priority}`;
+    item.className = "selected-task";
     item.addEventListener("click", () => void openEditDialog(task.id));
 
     const title = document.createElement("span");
     title.textContent = task.title;
 
-    const priority = document.createElement("small");
-    priority.textContent = priorityMeta[task.priority].label;
-
-    item.append(title, priority);
+    item.append(title);
     selectedDateList.append(item);
   }
 }
@@ -606,7 +604,7 @@ function getCalendarToneByDate(): Map<string, BatteryTone> {
     const currentScore = scoreByDate.get(task.deadline);
     if (currentScore === undefined || score > currentScore) {
       scoreByDate.set(task.deadline, score);
-      toneByDate.set(task.deadline, getDisplayState(task).tone);
+      toneByDate.set(task.deadline, getToneFromScore(score, task.deadline));
     }
   }
   return toneByDate;

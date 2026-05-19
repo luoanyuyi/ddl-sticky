@@ -254,7 +254,7 @@ button {
 
 .task-content {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) max-content;
   min-width: 0;
   align-items: baseline;
   gap: 4px 8px;
@@ -267,6 +267,7 @@ button {
 
 .task-title {
   min-width: 4em;
+  text-align: left;
   overflow-wrap: anywhere;
   font-family: SimSun, NSimSun, "Songti SC", serif;
   font-size: 1.04em;
@@ -275,28 +276,29 @@ button {
 }
 
 .task-meta {
-  display: inline-flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: 4.2em 3.9em;
   gap: 4px 8px;
+  align-items: baseline;
+  justify-content: end;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .task-date {
-  flex: 0 0 auto;
   color: var(--muted);
   font-family: "Microsoft YaHei UI", SimHei, sans-serif;
   font-size: 0.98em;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .task-days {
-  flex: 0 0 auto;
   color: var(--muted);
   font-family: "Microsoft YaHei UI", SimHei, sans-serif;
   font-size: 1em;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .days-number {

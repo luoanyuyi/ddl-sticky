@@ -205,6 +205,12 @@ fn center_window_on_monitor(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+fn show_sticky_window(window: &WebviewWindow) {
+    let _ = window.set_skip_taskbar(true);
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
 #[tauri::command]
 fn load_store(app: tauri::AppHandle) -> Result<Store, String> {
     let path = data_path(&app, STORE_FILE)?;
@@ -605,31 +611,28 @@ pub fn run() {
             tray.build(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 restore_window_layout(app.handle(), &window);
-                let _ = window.show();
-                let _ = window.set_focus();
+                show_sticky_window(&window);
             }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => {
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                    show_sticky_window(&window);
                 }
             }
             "settings" => {
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                    show_sticky_window(&window);
                     let _ = window.emit("open-settings", ());
                 }
             }
             "reset" => {
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
+                    let _ = window.set_skip_taskbar(true);
                     let _ = center_window_on_monitor(&window);
                     let _ = save_window_layout(app, &window);
-                    let _ = window.set_focus();
+                    show_sticky_window(&window);
                 }
             }
             "hide" => {

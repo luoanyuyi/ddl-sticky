@@ -30,16 +30,20 @@ let store: Store = { active: [], history: [] };
 let editingId: string | null = null;
 let historyVisible = false;
 
+const addButton = mustQuery<HTMLButtonElement>("#add-button");
+const dialog = mustQuery<HTMLDialogElement>("#task-dialog");
+const dialogTitle = mustQuery<HTMLElement>("#dialog-title");
+const closeDialogButton = mustQuery<HTMLButtonElement>("#close-dialog-button");
 const titleInput = mustQuery<HTMLInputElement>("#title-input");
 const deadlineInput = mustQuery<HTMLInputElement>("#deadline-input");
 const priorityInput = mustQuery<HTMLSelectElement>("#priority-input");
 const noteInput = mustQuery<HTMLTextAreaElement>("#note-input");
 const form = mustQuery<HTMLFormElement>("#task-form");
-const submitButton = mustQuery<HTMLButtonElement>("#submit-button");
-const cancelEditButton = mustQuery<HTMLButtonElement>("#cancel-edit-button");
+const deleteEditButton = mustQuery<HTMLButtonElement>("#delete-edit-button");
 const activeList = mustQuery<HTMLElement>("#active-list");
 const historyList = mustQuery<HTMLElement>("#history-list");
 const historyToggle = mustQuery<HTMLButtonElement>("#history-toggle");
+const historyToggleLabel = mustQuery<HTMLElement>("#history-toggle-label");
 const historyCount = mustQuery<HTMLElement>("#history-count");
 const summary = mustQuery<HTMLElement>("#summary");
 const statusEl = mustQuery<HTMLElement>("#status");
@@ -82,9 +86,9 @@ function formatCountdown(task: Task): string {
     return "今天";
   }
   if (diff > 0) {
-    return `剩余 ${diff} 天`;
+    return `${diff} 天`;
   }
-  return `已逾期 ${Math.abs(diff)} 天`;
+  return `逾期 ${Math.abs(diff)} 天`;
 }
 
 function sortActive(tasks: Task[]): Task[] {
@@ -134,35 +138,68 @@ function resetForm(): void {
   form.reset();
   deadlineInput.value = todayString();
   priorityInput.value = "medium";
-  submitButton.textContent = "添加";
-  cancelEditButton.hidden = true;
+  dialogTitle.textContent = "添加任务";
+  deleteEditButton.hidden = true;
+}
+
+function openCreateDialog(): void {
+  resetForm();
+  dialog.showModal();
+  titleInput.focus();
+}
+
+function openEditDialog(id: string): void {
+  const task = store.active.find((item) => item.id === id);
+  if (!task) {
+    return;
+  }
+
+  editingId = id;
+  dialogTitle.textContent = "编辑任务";
+  titleInput.value = task.title;
+  deadlineInput.value = task.deadline;
+  priorityInput.value = task.priority;
+  noteInput.value = task.note;
+  deleteEditButton.hidden = false;
+  dialog.showModal();
+  titleInput.focus();
+}
+
+function closeDialog(): void {
+  dialog.close();
+  resetForm();
 }
 
 function render(): void {
   const sortedActive = sortActive(store.active);
   summary.textContent = `${sortedActive.length} 件`;
   historyCount.textContent = String(store.history.length);
+  historyToggleLabel.textContent = historyVisible ? "收起" : "展开";
   activeList.innerHTML = "";
   historyList.innerHTML = "";
   historyList.hidden = !historyVisible;
 
   if (sortedActive.length === 0) {
-    activeList.append(emptyState("当前没有待办"));
+    activeList.append(emptyState("没有待办。点击右上角 + 添加。"));
   } else {
     for (const task of sortedActive) {
-      activeList.append(renderTask(task, false));
+      activeList.append(renderActiveTask(task));
     }
   }
 
-  if (historyVisible) {
-    if (store.history.length === 0) {
-      historyList.append(emptyState("历史记录为空"));
-    } else {
-      for (const task of [...store.history].sort((a, b) => {
-        return (b.completedAt ?? "").localeCompare(a.completedAt ?? "");
-      })) {
-        historyList.append(renderTask(task, true));
-      }
+  if (!historyVisible) {
+    return;
+  }
+
+  const history = [...store.history].sort((a, b) => {
+    return (b.completedAt ?? "").localeCompare(a.completedAt ?? "");
+  });
+
+  if (history.length === 0) {
+    historyList.append(emptyState("暂无已完成任务"));
+  } else {
+    for (const task of history) {
+      historyList.append(renderHistoryTask(task));
     }
   }
 }
@@ -174,78 +211,82 @@ function emptyState(text: string): HTMLElement {
   return element;
 }
 
-function renderTask(task: Task, isHistory: boolean): HTMLElement {
+function renderActiveTask(task: Task): HTMLElement {
   const item = document.createElement("article");
-  item.className = `task-card priority-${task.priority}`;
-  if (getDayDiff(task.deadline) < 0 && !task.done) {
+  item.className = `task-row priority-${task.priority}`;
+  if (getDayDiff(task.deadline) < 0) {
     item.classList.add("overdue");
   }
 
-  const main = document.createElement("div");
-  main.className = "task-main";
+  const checkbox = document.createElement("button");
+  checkbox.type = "button";
+  checkbox.className = "check-button";
+  checkbox.setAttribute("aria-label", `完成 ${task.title}`);
+  checkbox.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void completeTask(task.id);
+  });
 
-  const title = document.createElement("h2");
-  title.textContent = task.title;
+  const content = document.createElement("button");
+  content.type = "button";
+  content.className = "task-content";
+  content.addEventListener("click", () => openEditDialog(task.id));
 
-  const meta = document.createElement("div");
+  const titleLine = document.createElement("span");
+  titleLine.className = "task-title";
+  titleLine.textContent = task.title;
+
+  const meta = document.createElement("span");
   meta.className = "task-meta";
   meta.append(
-    badge(priorityMeta[task.priority].label, "priority-badge"),
-    badge(task.deadline, "date-badge"),
-    badge(formatCountdown(task), "countdown-badge"),
+    textBadge(priorityMeta[task.priority].label, "priority-pill"),
+    textBadge(task.deadline, "date-pill"),
+    textBadge(formatCountdown(task), "countdown-pill"),
   );
 
-  main.append(title, meta);
-
-  if (task.note.trim()) {
-    const note = document.createElement("p");
-    note.className = "task-note";
-    note.textContent = task.note;
-    main.append(note);
-  }
-
-  const actions = document.createElement("div");
-  actions.className = "task-actions";
-
-  if (isHistory) {
-    actions.append(
-      actionButton("恢复", () => restoreTask(task.id)),
-      actionButton("删除", () => deleteHistoryTask(task.id), "danger"),
-    );
-  } else {
-    actions.append(
-      actionButton("完成", () => completeTask(task.id)),
-      actionButton("编辑", () => startEdit(task.id), "ghost"),
-      actionButton("删除", () => deleteActiveTask(task.id), "danger"),
-    );
-  }
-
-  item.append(main, actions);
+  content.append(titleLine, meta);
+  item.append(checkbox, content);
   return item;
 }
 
-function badge(text: string, className: string): HTMLElement {
-  const element = document.createElement("span");
-  element.className = `badge ${className}`;
-  element.textContent = text;
-  return element;
+function renderHistoryTask(task: Task): HTMLElement {
+  const item = document.createElement("article");
+  item.className = "task-row history-row";
+
+  const checkbox = document.createElement("button");
+  checkbox.type = "button";
+  checkbox.className = "check-button checked";
+  checkbox.setAttribute("aria-label", `恢复 ${task.title}`);
+  checkbox.addEventListener("click", (event) => {
+    event.stopPropagation();
+    void restoreTask(task.id);
+  });
+
+  const content = document.createElement("button");
+  content.type = "button";
+  content.className = "task-content";
+
+  const titleLine = document.createElement("span");
+  titleLine.className = "task-title";
+  titleLine.textContent = task.title;
+
+  const meta = document.createElement("span");
+  meta.className = "task-meta";
+  meta.append(
+    textBadge("已完成", "countdown-pill"),
+    textBadge(task.deadline, "date-pill"),
+  );
+
+  content.append(titleLine, meta);
+  item.append(checkbox, content);
+  return item;
 }
 
-function actionButton(
-  text: string,
-  onClick: () => void | Promise<void>,
-  variant = "",
-): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = text;
-  if (variant) {
-    button.className = variant;
-  }
-  button.addEventListener("click", () => {
-    void onClick();
-  });
-  return button;
+function textBadge(text: string, className: string): HTMLElement {
+  const element = document.createElement("span");
+  element.className = `pill ${className}`;
+  element.textContent = text;
+  return element;
 }
 
 form.addEventListener("submit", (event) => {
@@ -266,7 +307,7 @@ form.addEventListener("submit", (event) => {
   if (editingId) {
     const task = store.active.find((item) => item.id === editingId);
     if (!task) {
-      resetForm();
+      closeDialog();
       setStatus("编辑的任务不存在", true);
       return;
     }
@@ -291,33 +332,24 @@ form.addEventListener("submit", (event) => {
     void saveAndRender("已添加");
   }
 
-  resetForm();
+  closeDialog();
 });
 
-cancelEditButton.addEventListener("click", () => {
-  resetForm();
-  setStatus("已取消编辑");
+addButton.addEventListener("click", openCreateDialog);
+closeDialogButton.addEventListener("click", closeDialog);
+dialog.addEventListener("close", resetForm);
+
+deleteEditButton.addEventListener("click", () => {
+  if (editingId) {
+    void deleteActiveTask(editingId);
+  }
+  closeDialog();
 });
 
 historyToggle.addEventListener("click", () => {
   historyVisible = !historyVisible;
   render();
 });
-
-function startEdit(id: string): void {
-  const task = store.active.find((item) => item.id === id);
-  if (!task) {
-    return;
-  }
-  editingId = id;
-  titleInput.value = task.title;
-  deadlineInput.value = task.deadline;
-  priorityInput.value = task.priority;
-  noteInput.value = task.note;
-  submitButton.textContent = "保存";
-  cancelEditButton.hidden = false;
-  titleInput.focus();
-}
 
 async function completeTask(id: string): Promise<void> {
   const index = store.active.findIndex((task) => task.id === id);
@@ -330,7 +362,7 @@ async function completeTask(id: string): Promise<void> {
   task.updatedAt = now;
   task.completedAt = now;
   store.history.unshift(task);
-  await saveAndRender("已归档到历史");
+  await saveAndRender("已完成");
 }
 
 async function restoreTask(id: string): Promise<void> {
@@ -343,20 +375,12 @@ async function restoreTask(id: string): Promise<void> {
   task.completedAt = null;
   task.updatedAt = new Date().toISOString();
   store.active.push(task);
-  await saveAndRender("已恢复到当前任务");
+  await saveAndRender("已恢复");
 }
 
 async function deleteActiveTask(id: string): Promise<void> {
   store.active = store.active.filter((task) => task.id !== id);
-  if (editingId === id) {
-    resetForm();
-  }
   await saveAndRender("已删除");
-}
-
-async function deleteHistoryTask(id: string): Promise<void> {
-  store.history = store.history.filter((task) => task.id !== id);
-  await saveAndRender("已从历史删除");
 }
 
 resetForm();

@@ -10,48 +10,78 @@
 
   <body>
     <main class="app-shell">
-      <header class="app-header">
+      <header class="topbar">
         <div>
-          <p class="eyebrow">桌面 DDL</p>
-          <h1>待办贴片</h1>
+          <p class="eyebrow">桌面清单</p>
+          <h1>DDL 待办</h1>
         </div>
-        <div class="summary" id="summary">0 件</div>
+        <button class="add-button" id="add-button" type="button" aria-label="添加任务">+</button>
       </header>
 
-      <form class="task-form" id="task-form">
-        <input id="title-input" maxlength="80" placeholder="任务 / 人物名" required />
-        <div class="form-grid">
-          <input id="deadline-input" type="date" required />
-          <select id="priority-input" aria-label="重要程度">
-            <option value="medium">中</option>
-            <option value="urgent">紧急</option>
-            <option value="high">高</option>
-            <option value="low">低</option>
-          </select>
+      <section class="today-card">
+        <div>
+          <span class="muted">当前</span>
+          <strong id="summary">0 件</strong>
         </div>
-        <textarea id="note-input" maxlength="240" placeholder="备注，可不填"></textarea>
-        <div class="form-actions">
-          <button type="submit" id="submit-button">添加</button>
-          <button type="button" class="ghost" id="cancel-edit-button" hidden>取消编辑</button>
+        <div>
+          <span class="muted">历史</span>
+          <strong id="history-count">0</strong>
         </div>
-      </form>
+      </section>
 
-      <section class="panel">
-        <div class="section-title">
-          <span>当前任务</span>
-          <small>建议不超过 10 件</small>
-        </div>
+      <section class="list-panel">
         <div class="task-list" id="active-list"></div>
       </section>
 
-      <section class="panel history-panel">
+      <section class="history-panel">
         <button class="history-toggle" id="history-toggle" type="button">
-          历史记录 <span id="history-count">0</span>
+          <span>已完成</span>
+          <span id="history-toggle-label">展开</span>
         </button>
         <div class="task-list history-list" id="history-list" hidden></div>
       </section>
 
       <p class="status" id="status"></p>
     </main>
+
+    <dialog class="task-dialog" id="task-dialog">
+      <form class="task-form" id="task-form" method="dialog">
+        <div class="dialog-head">
+          <h2 id="dialog-title">添加任务</h2>
+          <button class="icon-button" id="close-dialog-button" type="button" aria-label="关闭">×</button>
+        </div>
+
+        <label>
+          <span>任务 / 人物</span>
+          <input id="title-input" maxlength="80" placeholder="例如：张三论文初稿" required />
+        </label>
+
+        <div class="form-grid">
+          <label>
+            <span>DDL</span>
+            <input id="deadline-input" type="date" required />
+          </label>
+          <label>
+            <span>重要程度</span>
+            <select id="priority-input">
+              <option value="medium">中</option>
+              <option value="urgent">紧急</option>
+              <option value="high">高</option>
+              <option value="low">低</option>
+            </select>
+          </label>
+        </div>
+
+        <label>
+          <span>备注</span>
+          <textarea id="note-input" maxlength="240" placeholder="可不填"></textarea>
+        </label>
+
+        <div class="form-actions">
+          <button class="secondary-button" id="delete-edit-button" type="button" hidden>删除</button>
+          <button class="primary-button" id="submit-button" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

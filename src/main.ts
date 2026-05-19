@@ -17,7 +17,6 @@ type Task = {
   title: string;
   deadline: string;
   priority: Priority;
-  note: string;
   done: boolean;
   createdAt: string;
   updatedAt: string;
@@ -76,7 +75,7 @@ const maximizeWindowButton = mustQuery<HTMLButtonElement>("#maximize-window-butt
 const closeWindowButton = mustQuery<HTMLButtonElement>("#close-window-button");
 const dialog = mustQuery<HTMLDialogElement>("#task-dialog");
 const dialogTitle = mustQuery<HTMLElement>("#dialog-title");
-const closeDialogButton = mustQuery<HTMLButtonElement>("#cancel-dialog-button");
+const cancelDialogButton = mustQuery<HTMLButtonElement>("#cancel-dialog-button");
 const titleInput = mustQuery<HTMLInputElement>("#title-input");
 const deadlineInput = mustQuery<HTMLInputElement>("#deadline-input");
 const priorityInput = mustQuery<HTMLSelectElement>("#priority-input");
@@ -296,8 +295,9 @@ function openEditDialog(id: string): void {
 function closeDialog(): void {
   if (dialog.open) {
     dialog.close();
+  } else {
+    resetForm();
   }
-  resetForm();
 }
 
 function renderAll(): void {
@@ -571,7 +571,6 @@ function bindMainEvents(): void {
       task.title = title;
       task.deadline = deadline;
       task.priority = priority;
-      task.note = "";
       task.updatedAt = now;
       void saveStoreAndRender("已更新");
     } else {
@@ -580,7 +579,6 @@ function bindMainEvents(): void {
         title,
         deadline,
         priority,
-        note: "",
         done: false,
         createdAt: now,
         updatedAt: now,
@@ -601,15 +599,11 @@ function bindMainEvents(): void {
     }
   });
   closeCalendarButton.addEventListener("click", () => void closeCalendar());
-  closeDialogButton.addEventListener("click", closeDialog);
+  cancelDialogButton.addEventListener("click", closeDialog);
   dialog.addEventListener("close", resetForm);
   closeSettingsButton.addEventListener("click", () => settingsDialog.close());
   hideWindowButton.addEventListener("click", () => void invoke("minimize_window"));
-  maximizeWindowButton.addEventListener("click", () => {
-    if (!layoutLocked) {
-      void invoke("toggle_maximize");
-    }
-  });
+  maximizeWindowButton.addEventListener("click", () => void invoke("toggle_maximize"));
   closeWindowButton.addEventListener("click", () => void invoke("hide_window"));
 
   deleteEditButton.addEventListener("click", () => {
@@ -722,7 +716,17 @@ function bindKeyboardEvents(): void {
 }
 
 function bindResizeEvents(): void {
-  window.addEventListener("resize", updateTaskOverflowState);
+  let pending = false;
+  window.addEventListener("resize", () => {
+    if (pending) {
+      return;
+    }
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      updateTaskOverflowState();
+    });
+  });
 }
 
 function bindTaskScrollEvents(): void {
@@ -764,6 +768,7 @@ function setLayoutLocked(locked: boolean): void {
   lockLayoutButton.classList.toggle("is-locked", locked);
   lockLayoutButton.setAttribute("aria-pressed", String(locked));
   lockLayoutButton.setAttribute("aria-label", locked ? "解锁窗口位置和大小" : "锁定窗口位置和大小");
+  maximizeWindowButton.hidden = locked;
 }
 
 function updateTaskOverflowState(): void {

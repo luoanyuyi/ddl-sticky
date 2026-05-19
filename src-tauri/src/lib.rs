@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex, OnceLock,
@@ -35,8 +35,24 @@ const DEFAULT_CALENDAR_HEIGHT: u32 = 560;
 
 static INSTANCE_MUTEX: OnceLock<usize> = OnceLock::new();
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LayoutMode {
+    Task,
+    Calendar,
+}
+
+impl LayoutMode {
+    fn from_str_normalized(value: &str) -> Self {
+        if value == "calendar" {
+            Self::Calendar
+        } else {
+            Self::Task
+        }
+    }
+}
+
 struct AppState {
-    layout_mode: Mutex<String>,
+    layout_mode: Mutex<LayoutMode>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -46,7 +62,6 @@ struct Task {
     title: String,
     deadline: String,
     priority: Priority,
-    note: String,
     done: bool,
     created_at: String,
     updated_at: String,
@@ -103,7 +118,7 @@ impl Default for AppSettings {
     }
 }
 
-fn atomic_write(path: &PathBuf, content: &str) -> Result<(), String> {
+fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
     let tmp_path = path.with_extension("json.tmp");
     fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp file: {err}"))?;
     fs::rename(&tmp_path, path).map_err(|err| format!("Cannot save file: {err}"))?;
@@ -145,25 +160,17 @@ fn default_calendar_layout() -> WindowLayout {
     }
 }
 
-fn current_layout_mode(app: &tauri::AppHandle) -> String {
+fn current_layout_mode(app: &tauri::AppHandle) -> LayoutMode {
     app.state::<AppState>()
         .layout_mode
         .lock()
-        .map(|mode| mode.clone())
-        .unwrap_or_else(|_| "task".to_string())
+        .map(|mode| *mode)
+        .unwrap_or(LayoutMode::Task)
 }
 
-fn set_current_layout_mode(app: &tauri::AppHandle, mode: &str) {
+fn set_current_layout_mode(app: &tauri::AppHandle, mode: LayoutMode) {
     if let Ok(mut current) = app.state::<AppState>().layout_mode.lock() {
-        *current = normalized_layout_mode(mode).to_string();
-    }
-}
-
-fn normalized_layout_mode(mode: &str) -> &str {
-    if mode == "calendar" {
-        "calendar"
-    } else {
-        "task"
+        *current = mode;
     }
 }
 
@@ -197,20 +204,20 @@ fn load_window_layouts(app: &tauri::AppHandle) -> Result<Option<WindowLayouts>, 
         .map_err(|err| format!("Cannot parse window layout: {err}"))
 }
 
-fn load_window_layout(app: &tauri::AppHandle, mode: &str) -> Result<Option<WindowLayout>, String> {
+fn load_window_layout(app: &tauri::AppHandle, mode: LayoutMode) -> Result<Option<WindowLayout>, String> {
     let Some(layouts) = load_window_layouts(app)? else {
         return Ok(None);
     };
     Ok(Some(match mode {
-        "calendar" => layouts.calendar,
-        _ => layouts.task,
+        LayoutMode::Calendar => layouts.calendar,
+        LayoutMode::Task => layouts.task,
     }))
 }
 
 fn save_window_layout(
     app: &tauri::AppHandle,
     window: &WebviewWindow,
-    mode: &str,
+    mode: LayoutMode,
 ) -> Result<(), String> {
     if window
         .is_maximized()
@@ -236,31 +243,27 @@ fn save_window_layout(
 
 fn save_window_layout_value(
     app: &tauri::AppHandle,
-    mode: &str,
+    mode: LayoutMode,
     layout: WindowLayout,
 ) -> Result<(), String> {
-    let mut layouts = load_window_layouts(app)?.unwrap_or_else(|| {
-        if normalized_layout_mode(mode) == "calendar" {
-            WindowLayouts {
-                task: default_window_layout(),
-                calendar: layout.clone(),
-            }
-        } else {
-            WindowLayouts {
-                task: layout.clone(),
-                calendar: WindowLayout {
-                    x: layout.x,
-                    y: layout.y,
-                    width: DEFAULT_CALENDAR_WIDTH,
-                    height: DEFAULT_CALENDAR_HEIGHT,
-                },
-            }
-        }
+    let mut layouts = load_window_layouts(app)?.unwrap_or_else(|| match mode {
+        LayoutMode::Calendar => WindowLayouts {
+            task: default_window_layout(),
+            calendar: layout.clone(),
+        },
+        LayoutMode::Task => WindowLayouts {
+            task: layout.clone(),
+            calendar: WindowLayout {
+                x: layout.x,
+                y: layout.y,
+                width: DEFAULT_CALENDAR_WIDTH,
+                height: DEFAULT_CALENDAR_HEIGHT,
+            },
+        },
     });
-    if normalized_layout_mode(mode) == "calendar" {
-        layouts.calendar = layout;
-    } else {
-        layouts.task = layout;
+    match mode {
+        LayoutMode::Calendar => layouts.calendar = layout,
+        LayoutMode::Task => layouts.task = layout,
     }
 
     let path = data_path(app, WINDOW_FILE)?;
@@ -272,12 +275,11 @@ fn save_window_layout_value(
 fn restore_window_layout(
     app: &tauri::AppHandle,
     window: &WebviewWindow,
-    mode: &str,
+    mode: LayoutMode,
 ) -> Result<(), String> {
-    let fallback = if mode == "calendar" {
-        default_calendar_layout()
-    } else {
-        default_window_layout()
+    let fallback = match mode {
+        LayoutMode::Calendar => default_calendar_layout(),
+        LayoutMode::Task => default_window_layout(),
     };
     let layout = load_window_layout(app, mode)?.unwrap_or(fallback);
     let width = layout.width.clamp(150, 2400);
@@ -414,7 +416,7 @@ fn save_settings(app: tauri::AppHandle, settings: AppSettings) -> Result<(), Str
     Ok(())
 }
 
-fn load_settings_from_path(path: &PathBuf) -> Option<AppSettings> {
+fn load_settings_from_path(path: &Path) -> Option<AppSettings> {
     if !path.exists() {
         return None;
     }
@@ -434,7 +436,7 @@ fn snap_to_edge(window: tauri::WebviewWindow) -> Result<(), String> {
 fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
     let app = window.app_handle().clone();
     let mode = current_layout_mode(&app);
-    save_window_layout(&app, &window, &mode)?;
+    save_window_layout(&app, &window, mode)?;
     window.hide().map_err(|err| format!("Cannot hide window: {err}"))
 }
 
@@ -482,8 +484,8 @@ fn switch_window_layout(
     to_mode: String,
 ) -> Result<(), String> {
     let app = window.app_handle().clone();
-    let from_mode = normalized_layout_mode(&from_mode);
-    let to_mode = normalized_layout_mode(&to_mode);
+    let from_mode = LayoutMode::from_str_normalized(&from_mode);
+    let to_mode = LayoutMode::from_str_normalized(&to_mode);
     save_window_layout(&app, &window, from_mode)?;
     restore_window_layout(&app, &window, to_mode)?;
     set_current_layout_mode(&app, to_mode);
@@ -492,7 +494,7 @@ fn switch_window_layout(
 
 #[tauri::command]
 fn set_window_layout_mode(app: tauri::AppHandle, mode: String) {
-    set_current_layout_mode(&app, &mode);
+    set_current_layout_mode(&app, LayoutMode::from_str_normalized(&mode));
 }
 
 fn snap_webview_window_to_horizontal_edge(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -719,7 +721,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(AppState {
-            layout_mode: Mutex::new("task".to_string()),
+            layout_mode: Mutex::new(LayoutMode::Task),
         })
         .setup(|app| {
             let menu = MenuBuilder::new(app)
@@ -743,7 +745,7 @@ pub fn run() {
 
             tray.build(app)?;
             if let Some(window) = app.get_webview_window("main") {
-                let _ = restore_window_layout(app.handle(), &window, "task");
+                let _ = restore_window_layout(app.handle(), &window, LayoutMode::Task);
                 show_sticky_window(&window);
             }
             Ok(())
@@ -765,21 +767,21 @@ pub fn run() {
                     let _ = window.set_skip_taskbar(true);
                     let _ = center_window_on_monitor(&window);
                     let mode = current_layout_mode(app);
-                    let _ = save_window_layout(app, &window, &mode);
+                    let _ = save_window_layout(app, &window, mode);
                     show_sticky_window(&window);
                 }
             }
             "hide" => {
                 if let Some(window) = app.get_webview_window("main") {
                     let mode = current_layout_mode(app);
-                    let _ = save_window_layout(app, &window, &mode);
+                    let _ = save_window_layout(app, &window, mode);
                     let _ = window.hide();
                 }
             }
             "quit" => {
                 if let Some(window) = app.get_webview_window("main") {
                     let mode = current_layout_mode(app);
-                    let _ = save_window_layout(app, &window, &mode);
+                    let _ = save_window_layout(app, &window, mode);
                 }
                 app.exit(0);
             }
@@ -790,7 +792,7 @@ pub fn run() {
                 api.prevent_close();
                 if let Some(webview_window) = window.app_handle().get_webview_window("main") {
                     let mode = current_layout_mode(window.app_handle());
-                    let _ = save_window_layout(window.app_handle(), &webview_window, &mode);
+                    let _ = save_window_layout(window.app_handle(), &webview_window, mode);
                 }
                 let _ = window.hide();
             }
@@ -821,7 +823,7 @@ pub fn run() {
                             let _ = save_window_layout(
                                 window.app_handle(),
                                 &webview_window,
-                                &mode,
+                                mode,
                             );
                         }
 

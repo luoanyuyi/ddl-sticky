@@ -13,11 +13,11 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "DDL 待办",
-        "width": 380,
-        "height": 560,
-        "minWidth": 320,
-        "minHeight": 420,
+        "title": "DDL",
+        "width": 330,
+        "height": 520,
+        "minWidth": 280,
+        "minHeight": 360,
         "resizable": true,
         "alwaysOnTop": false,
         "decorations": true

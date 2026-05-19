@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
-use tauri::{
-    menu::MenuBuilder,
-    tray::TrayIconBuilder,
-    Manager, WindowEvent,
-};
+use std::{env, fs, path::PathBuf};
+use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, Manager, PhysicalPosition, Window, WindowEvent};
+use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const STORE_FILE: &str = "tasks.json";
+const SETTINGS_FILE: &str = "settings.json";
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const APP_RUN_NAME: &str = "DDL Sticky";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -38,23 +38,39 @@ struct Store {
     history: Vec<Task>,
 }
 
-fn store_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct AppSettings {
+    font_size: u8,
+    auto_start: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            font_size: 14,
+            auto_start: false,
+        }
+    }
+}
+
+fn data_path(app: &tauri::AppHandle, file_name: &str) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
-        .map_err(|err| format!("无法定位应用数据目录: {err}"))?;
-    fs::create_dir_all(&dir).map_err(|err| format!("无法创建应用数据目录: {err}"))?;
-    Ok(dir.join(STORE_FILE))
+        .map_err(|err| format!("Cannot resolve app data directory: {err}"))?;
+    fs::create_dir_all(&dir).map_err(|err| format!("Cannot create app data directory: {err}"))?;
+    Ok(dir.join(file_name))
 }
 
 #[tauri::command]
 fn load_store(app: tauri::AppHandle) -> Result<Store, String> {
-    let path = store_path(&app)?;
+    let path = data_path(&app, STORE_FILE)?;
     if !path.exists() {
         return Ok(Store::default());
     }
 
-    let content = fs::read_to_string(&path).map_err(|err| format!("无法读取任务数据: {err}"))?;
+    let content = fs::read_to_string(&path).map_err(|err| format!("Cannot read task data: {err}"))?;
     if content.trim().is_empty() {
         return Ok(Store::default());
     }
@@ -62,19 +78,152 @@ fn load_store(app: tauri::AppHandle) -> Result<Store, String> {
     serde_json::from_str(&content).map_err(|err| {
         let backup = path.with_extension("json.bak");
         let _ = fs::copy(&path, backup);
-        format!("任务数据文件损坏，已尝试备份。错误: {err}")
+        format!("Task data is corrupted. A backup was attempted. Error: {err}")
     })
 }
 
 #[tauri::command]
 fn save_store(app: tauri::AppHandle, store: Store) -> Result<(), String> {
-    let path = store_path(&app)?;
+    let path = data_path(&app, STORE_FILE)?;
     let tmp_path = path.with_extension("json.tmp");
     let content = serde_json::to_string_pretty(&store)
-        .map_err(|err| format!("无法序列化任务数据: {err}"))?;
+        .map_err(|err| format!("Cannot serialize task data: {err}"))?;
 
-    fs::write(&tmp_path, content).map_err(|err| format!("无法写入临时任务文件: {err}"))?;
-    fs::rename(&tmp_path, &path).map_err(|err| format!("无法保存任务数据: {err}"))?;
+    fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp task file: {err}"))?;
+    fs::rename(&tmp_path, &path).map_err(|err| format!("Cannot save task data: {err}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+fn load_settings(app: tauri::AppHandle) -> Result<AppSettings, String> {
+    let path = data_path(&app, SETTINGS_FILE)?;
+    if !path.exists() {
+        return Ok(AppSettings::default());
+    }
+
+    let content = fs::read_to_string(&path).map_err(|err| format!("Cannot read settings: {err}"))?;
+    if content.trim().is_empty() {
+        return Ok(AppSettings::default());
+    }
+
+    serde_json::from_str(&content).map_err(|err| format!("Cannot parse settings: {err}"))
+}
+
+#[tauri::command]
+fn save_settings(app: tauri::AppHandle, settings: AppSettings) -> Result<(), String> {
+    let path = data_path(&app, SETTINGS_FILE)?;
+    let tmp_path = path.with_extension("json.tmp");
+    let content = serde_json::to_string_pretty(&settings)
+        .map_err(|err| format!("Cannot serialize settings: {err}"))?;
+
+    fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp settings file: {err}"))?;
+    fs::rename(&tmp_path, &path).map_err(|err| format!("Cannot save settings: {err}"))?;
+    set_auto_start(settings.auto_start)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn snap_to_edge(window: tauri::WebviewWindow) -> Result<(), String> {
+    snap_webview_window(&window)
+}
+
+fn snap_window(window: &Window) -> Result<(), String> {
+    snap_position(
+        window
+            .current_monitor()
+            .map_err(|err| format!("Cannot get current monitor: {err}"))?
+            .or_else(|| window.primary_monitor().ok().flatten())
+            .ok_or("Cannot find monitor")?,
+        window
+            .outer_position()
+            .map_err(|err| format!("Cannot get window position: {err}"))?,
+        window
+            .outer_size()
+            .map_err(|err| format!("Cannot get window size: {err}"))?,
+        |x, y| {
+            window
+                .set_position(PhysicalPosition::new(x, y))
+                .map_err(|err| format!("Cannot snap window: {err}"))
+        },
+    )
+}
+
+fn snap_webview_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    snap_position(
+        window
+            .current_monitor()
+            .map_err(|err| format!("Cannot get current monitor: {err}"))?
+            .or_else(|| window.primary_monitor().ok().flatten())
+            .ok_or("Cannot find monitor")?,
+        window
+            .outer_position()
+            .map_err(|err| format!("Cannot get window position: {err}"))?,
+        window
+            .outer_size()
+            .map_err(|err| format!("Cannot get window size: {err}"))?,
+        |x, y| {
+            window
+                .set_position(PhysicalPosition::new(x, y))
+                .map_err(|err| format!("Cannot snap window: {err}"))
+        },
+    )
+}
+
+fn snap_position<F>(
+    monitor: tauri::Monitor,
+    position: PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    mut apply: F,
+) -> Result<(), String>
+where
+    F: FnMut(i32, i32) -> Result<(), String>,
+{
+    let monitor_position = monitor.position();
+    let monitor_size = monitor.size();
+    let margin = 10;
+    let threshold = 28;
+
+    let left = monitor_position.x + margin;
+    let top = monitor_position.y + margin;
+    let right = monitor_position.x + monitor_size.width as i32 - size.width as i32 - margin;
+    let bottom = monitor_position.y + monitor_size.height as i32 - size.height as i32 - margin;
+
+    let mut x = position.x;
+    let mut y = position.y;
+
+    if (position.x - left).abs() <= threshold {
+        x = left;
+    } else if (position.x - right).abs() <= threshold {
+        x = right;
+    }
+
+    if (position.y - top).abs() <= threshold {
+        y = top;
+    } else if (position.y - bottom).abs() <= threshold {
+        y = bottom;
+    }
+
+    if x != position.x || y != position.y {
+        apply(x, y)?;
+    }
+
+    Ok(())
+}
+
+fn set_auto_start(enabled: bool) -> Result<(), String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = hkcu
+        .create_subkey(RUN_KEY)
+        .map_err(|err| format!("Cannot open startup registry key: {err}"))?;
+
+    if enabled {
+        let exe = env::current_exe().map_err(|err| format!("Cannot locate exe: {err}"))?;
+        key.set_value(APP_RUN_NAME, &format!("\"{}\"", exe.display()))
+            .map_err(|err| format!("Cannot enable auto start: {err}"))?;
+    } else {
+        let _ = key.delete_value(APP_RUN_NAME);
+    }
+
     Ok(())
 }
 
@@ -83,17 +232,17 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let menu = MenuBuilder::new(app)
-                .text("show", "显示")
-                .text("hide", "隐藏")
+                .text("show", "Show")
+                .text("hide", "Hide")
                 .separator()
-                .text("quit", "退出")
+                .text("quit", "Quit")
                 .build()?;
 
             let icon = app.default_window_icon().cloned();
             let mut tray = TrayIconBuilder::with_id("main")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
-                .tooltip("DDL 待办");
+                .tooltip("DDL Sticky");
 
             if let Some(icon) = icon {
                 tray = tray.icon(icon);
@@ -111,20 +260,30 @@ pub fn run() {
             }
             "hide" => {
                 if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.hide();
+        let _ = window.hide();
                 }
             }
             "quit" => app.exit(0),
             _ => {}
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            WindowEvent::Moved(_) => {
+                let _ = snap_window(window);
+            }
+            _ => {}
         })
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![load_store, save_store])
+        .invoke_handler(tauri::generate_handler![
+            load_store,
+            save_store,
+            load_settings,
+            save_settings,
+            snap_to_edge
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

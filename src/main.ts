@@ -61,7 +61,7 @@ let editingId: string | null = null;
 let calendarBase = new Date();
 let selectedCalendarDate: string | null = null;
 let dailyRefreshTimer: number | null = null;
-let layoutLocked = false;
+let layoutLocked = true;
 let scrollHideTimer: number | null = null;
 let scrollFramePending = false;
 let currentLayoutMode: LayoutMode = "task";
@@ -793,4 +793,8 @@ bindMainEvents();
 bindKeyboardEvents();
 bindResizeEvents();
 bindTaskScrollEvents();
+setLayoutLocked(layoutLocked);
+void invoke("set_layout_locked", { locked: layoutLocked }).catch((error) =>
+  setStatus(String(error), true),
+);
 void loadData();

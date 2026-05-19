@@ -304,9 +304,11 @@ button {
 }
 
 .task-title {
-  min-width: 4em;
+  min-width: 0;
+  overflow: hidden;
   text-align: left;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: SimSun, NSimSun, "Songti SC", serif;
   font-size: 1.04em;
   font-weight: 520;

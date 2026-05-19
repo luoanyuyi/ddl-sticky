@@ -11,7 +11,7 @@ use std::{
 };
 use tauri::{
     menu::MenuBuilder, tray::TrayIconBuilder, Emitter, Manager, PhysicalPosition, PhysicalSize,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+    WebviewWindow, Window, WindowEvent,
 };
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_ALREADY_EXISTS, RECT},
@@ -30,7 +30,6 @@ const WINDOW_FILE: &str = "window.json";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_RUN_NAME: &str = "DDL Sticky";
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\LayYDdlStickySingleInstance";
-const CALENDAR_WINDOW_LABEL: &str = "calendar";
 
 static INSTANCE_MUTEX: OnceLock<usize> = OnceLock::new();
 
@@ -312,49 +311,11 @@ fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 fn ensure_surface_size(window: tauri::WebviewWindow, surface: String) -> Result<(), String> {
     let (min_width, min_height) = match surface.as_str() {
+        "calendar" => (390, 520),
         "settings" => (330, 220),
         _ => (340, 250),
     };
     fit_window_to_work_area(&window, min_width, min_height)
-}
-
-#[tauri::command]
-fn open_calendar_window(app: tauri::AppHandle) -> Result<(), String> {
-    let app_handle = app.clone();
-    app.run_on_main_thread(move || {
-        if let Some(window) = app_handle.get_webview_window(CALENDAR_WINDOW_LABEL) {
-            let _ = window.show();
-            let _ = window.center();
-            let _ = window.set_focus();
-            return;
-        }
-
-        let _ = WebviewWindowBuilder::new(
-            &app_handle,
-            CALENDAR_WINDOW_LABEL,
-            WebviewUrl::App("index.html".into()),
-        )
-        .title("日历")
-        .inner_size(420.0, 560.0)
-        .min_inner_size(360.0, 460.0)
-        .resizable(true)
-        .decorations(false)
-        .center()
-        .prevent_overflow()
-        .build();
-    })
-    .map_err(|err| format!("Cannot schedule calendar open: {err}"))
-}
-
-#[tauri::command]
-fn close_calendar_window(app: tauri::AppHandle) -> Result<(), String> {
-    let app_handle = app.clone();
-    app.run_on_main_thread(move || {
-        if let Some(window) = app_handle.get_webview_window(CALENDAR_WINDOW_LABEL) {
-            let _ = window.destroy();
-        }
-    })
-    .map_err(|err| format!("Cannot schedule calendar close: {err}"))
 }
 
 fn fit_window_to_work_area(
@@ -687,10 +648,6 @@ pub fn run() {
         })
         .on_window_event(move |window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
-                if window.label() == CALENDAR_WINDOW_LABEL {
-                    return;
-                }
-
                 api.prevent_close();
                 if let Some(webview_window) = window.app_handle().get_webview_window("main") {
                     let _ = save_window_layout(window.app_handle(), &webview_window);
@@ -698,10 +655,6 @@ pub fn run() {
                 let _ = window.hide();
             }
             WindowEvent::Moved(_) => {
-                if window.label() == CALENDAR_WINDOW_LABEL {
-                    return;
-                }
-
                 let current = move_generation.fetch_add(1, Ordering::Relaxed) + 1;
                 if move_worker_scheduled.swap(true, Ordering::AcqRel) {
                     return;
@@ -737,9 +690,7 @@ pub fn run() {
             minimize_window,
             toggle_maximize,
             start_window_drag,
-            ensure_surface_size,
-            open_calendar_window,
-            close_calendar_window
+            ensure_surface_size
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

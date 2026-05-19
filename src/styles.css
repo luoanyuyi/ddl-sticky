@@ -452,12 +452,17 @@ button {
 }
 
 .calendar-panel {
-  position: relative;
+  position: absolute;
+  inset: 8px;
   z-index: 5;
   display: grid;
   grid-template-rows: auto auto 1fr auto;
   gap: 8px;
-  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.14);
 }
 
 .calendar-panel[hidden] {
@@ -469,10 +474,6 @@ button {
   grid-template-columns: 28px 1fr;
   align-items: center;
   gap: 6px;
-}
-
-.calendar-window .panel-head {
-  cursor: move;
 }
 
 .month-switcher {
@@ -598,10 +599,6 @@ button {
   text-align: left;
 }
 
-.calendar-window .selected-task {
-  cursor: default;
-}
-
 .selected-task span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -723,22 +720,4 @@ textarea:focus {
 .setting-row input[type="range"] {
   width: 120px;
   accent-color: var(--accent);
-}
-
-.calendar-window .shell {
-  grid-template-rows: 1fr;
-  min-height: 100vh;
-  padding: 12px;
-}
-
-.calendar-window .window-chrome,
-.calendar-window #tasks-view,
-.calendar-window #status,
-.calendar-window #task-dialog,
-.calendar-window #settings-dialog {
-  display: none;
-}
-
-.calendar-window .calendar-panel {
-  display: grid;
 }

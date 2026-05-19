@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./styles.css";
 
 type Priority = "low" | "medium" | "high" | "urgent";
@@ -28,7 +27,7 @@ type AppSettings = {
   autoStart: boolean;
 };
 
-type Surface = "task" | "settings";
+type Surface = "task" | "calendar" | "settings";
 
 const priorityMeta: Record<Priority, { label: string; shortLabel: string; rank: number }> = {
   urgent: { label: "紧急", shortLabel: "急", rank: 0 },
@@ -43,7 +42,6 @@ let editingId: string | null = null;
 let calendarBase = new Date();
 let selectedCalendarDate = todayString();
 let dailyRefreshTimer: number | null = null;
-const isCalendarWindow = getCurrentWindow().label === "calendar";
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
 const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
@@ -69,7 +67,6 @@ const selectedDateTitle = mustQuery<HTMLElement>("#selected-date-title");
 const selectedDateList = mustQuery<HTMLElement>("#selected-date-list");
 const prevMonthButton = mustQuery<HTMLButtonElement>("#prev-month-button");
 const nextMonthButton = mustQuery<HTMLButtonElement>("#next-month-button");
-const panelHead = mustQuery<HTMLElement>(".panel-head");
 const settingsDialog = mustQuery<HTMLDialogElement>("#settings-dialog");
 const closeSettingsButton = mustQuery<HTMLButtonElement>("#close-settings-button");
 const autoStartInput = mustQuery<HTMLInputElement>("#auto-start-input");
@@ -246,15 +243,8 @@ function applySettings(): void {
   const safeFontSize = Math.min(18, Math.max(12, Number(settings.fontSize) || 14));
   settings.fontSize = safeFontSize;
   document.documentElement.style.setProperty("--app-font-size", `${safeFontSize}px`);
-  if (!isCalendarWindow) {
-    autoStartInput.checked = Boolean(settings.autoStart);
-    fontSizeInput.value = String(safeFontSize);
-  }
-}
-
-function applyWindowMode(): void {
-  document.body.classList.toggle("calendar-window", isCalendarWindow);
-  calendarView.hidden = !isCalendarWindow;
+  autoStartInput.checked = Boolean(settings.autoStart);
+  fontSizeInput.value = String(safeFontSize);
 }
 
 function resetForm(): void {
@@ -302,13 +292,11 @@ function closeDialog(): void {
 }
 
 function renderAll(): void {
-  if (isCalendarWindow) {
+  renderTasks();
+  if (!calendarView.hidden) {
     renderCalendar();
     renderSelectedDate();
-    return;
   }
-
-  renderTasks();
 }
 
 function renderTasks(): void {
@@ -473,9 +461,7 @@ function renderSelectedDate(): void {
     const item = document.createElement("button");
     item.type = "button";
     item.className = `selected-task priority-${task.priority}`;
-    if (!isCalendarWindow) {
-      item.addEventListener("click", () => void openEditDialog(task.id));
-    }
+    item.addEventListener("click", () => void openEditDialog(task.id));
 
     const title = document.createElement("span");
     title.textContent = task.title;
@@ -488,12 +474,17 @@ function renderSelectedDate(): void {
   }
 }
 
-async function openCalendarWindow(): Promise<void> {
-  await invoke("open_calendar_window").catch((error) => setStatus(String(error), true));
-}
-
-async function closeCalendarWindow(): Promise<void> {
-  await invoke("close_calendar_window").catch((error) => setStatus(String(error), true));
+async function toggleCalendar(): Promise<void> {
+  if (calendarView.hidden) {
+    await ensureSurface("calendar");
+    selectedCalendarDate = todayString();
+    calendarBase = parseDate(selectedCalendarDate);
+    calendarView.hidden = false;
+    renderCalendar();
+    renderSelectedDate();
+    return;
+  }
+  calendarView.hidden = true;
 }
 
 async function openSettingsDialog(): Promise<void> {
@@ -551,11 +542,14 @@ function bindMainEvents(): void {
   });
 
   addButton.addEventListener("click", () => void openCreateDialog());
-  calendarButton.addEventListener("click", () => void openCalendarWindow());
+  calendarButton.addEventListener("click", () => void toggleCalendar());
   dragZone.addEventListener("pointerdown", (event) => {
     if (event.button === 0) {
       void invoke("start_window_drag");
     }
+  });
+  closeCalendarButton.addEventListener("click", () => {
+    calendarView.hidden = true;
   });
   closeDialogButton.addEventListener("click", closeDialog);
   dialog.addEventListener("close", resetForm);
@@ -586,21 +580,6 @@ function bindMainEvents(): void {
   });
 
   void listen("open-settings", () => void openSettingsDialog());
-}
-
-function bindCalendarEvents(): void {
-  panelHead.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) {
-      return;
-    }
-    if (event.target instanceof Element && event.target.closest("button")) {
-      return;
-    }
-    void invoke("start_window_drag");
-  });
-
-  closeCalendarButton.addEventListener("click", () => void closeCalendarWindow());
-
   prevMonthButton.addEventListener("click", () => {
     calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() - 1, 1);
     renderCalendar();
@@ -658,22 +637,17 @@ function bindKeyboardEvents(): void {
       return;
     }
 
-    if (isCalendarWindow) {
-      void closeCalendarWindow();
-    } else if (dialog.open) {
+    if (dialog.open) {
       closeDialog();
     } else if (settingsDialog.open) {
       settingsDialog.close();
+    } else if (!calendarView.hidden) {
+      calendarView.hidden = true;
     }
   });
 }
 
-applyWindowMode();
-if (isCalendarWindow) {
-  bindCalendarEvents();
-} else {
-  resetForm();
-  bindMainEvents();
-}
+resetForm();
+bindMainEvents();
 bindKeyboardEvents();
 void loadData();

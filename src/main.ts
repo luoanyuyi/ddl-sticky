@@ -48,6 +48,9 @@ let selectedCalendarDate: string | null = null;
 let dailyRefreshTimer: number | null = null;
 let layoutLocked = false;
 let scrollHideTimer: number | null = null;
+let currentLayoutMode: LayoutMode = "task";
+
+type LayoutMode = "task" | "calendar";
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
 const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
@@ -65,6 +68,8 @@ const priorityInput = mustQuery<HTMLSelectElement>("#priority-input");
 const form = mustQuery<HTMLFormElement>("#task-form");
 const deleteEditButton = mustQuery<HTMLButtonElement>("#delete-edit-button");
 const tasksView = mustQuery<HTMLElement>("#tasks-view");
+const taskScrollbar = mustQuery<HTMLElement>("#task-scrollbar");
+const taskScrollbarThumb = mustQuery<HTMLElement>("#task-scrollbar-thumb");
 const activeList = mustQuery<HTMLElement>("#active-list");
 const statusEl = mustQuery<HTMLElement>("#status");
 const calendarView = mustQuery<HTMLElement>("#calendar-view");
@@ -463,16 +468,55 @@ function renderSelectedDate(): void {
   }
 }
 
-async function toggleCalendar(): Promise<void> {
+async function openCalendar(): Promise<void> {
+  if (!calendarView.hidden) {
+    return;
+  }
+  await switchWindowLayout("calendar");
+  selectedCalendarDate = null;
+  calendarBase = new Date();
+  calendarView.hidden = false;
+  renderCalendar();
+  renderSelectedDate();
+}
+
+async function closeCalendar(): Promise<void> {
   if (calendarView.hidden) {
-    selectedCalendarDate = null;
-    calendarBase = new Date();
-    calendarView.hidden = false;
-    renderCalendar();
-    renderSelectedDate();
     return;
   }
   calendarView.hidden = true;
+  await switchWindowLayout("task");
+  updateTaskOverflowState();
+}
+
+async function toggleCalendar(): Promise<void> {
+  if (calendarView.hidden) {
+    await openCalendar();
+  } else {
+    await closeCalendar();
+  }
+}
+
+async function switchWindowLayout(nextMode: LayoutMode): Promise<void> {
+  if (currentLayoutMode === nextMode) {
+    return;
+  }
+  if (layoutLocked) {
+    currentLayoutMode = nextMode;
+    await invoke("set_window_layout_mode", { mode: nextMode }).catch((error) =>
+      setStatus(String(error), true),
+    );
+    return;
+  }
+  try {
+    await invoke("switch_window_layout", {
+      fromMode: currentLayoutMode,
+      toMode: nextMode,
+    });
+    currentLayoutMode = nextMode;
+  } catch (error) {
+    setStatus(String(error), true);
+  }
 }
 
 async function openSettingsDialog(): Promise<void> {
@@ -536,9 +580,7 @@ function bindMainEvents(): void {
       void invoke("start_window_drag");
     }
   });
-  closeCalendarButton.addEventListener("click", () => {
-    calendarView.hidden = true;
-  });
+  closeCalendarButton.addEventListener("click", () => void closeCalendar());
   closeDialogButton.addEventListener("click", closeDialog);
   dialog.addEventListener("close", resetForm);
   closeSettingsButton.addEventListener("click", () => settingsDialog.close());
@@ -659,7 +701,7 @@ function bindKeyboardEvents(): void {
     } else if (settingsDialog.open) {
       settingsDialog.close();
     } else if (!calendarView.hidden) {
-      calendarView.hidden = true;
+      void closeCalendar();
     }
   });
 }
@@ -672,12 +714,13 @@ function bindTaskScrollEvents(): void {
   tasksView.addEventListener(
     "scroll",
     () => {
-      tasksView.classList.add("is-scrolling");
+      updateTaskOverflowState();
+      taskScrollbar.classList.add("is-visible");
       if (scrollHideTimer !== null) {
         window.clearTimeout(scrollHideTimer);
       }
       scrollHideTimer = window.setTimeout(() => {
-        tasksView.classList.remove("is-scrolling");
+        taskScrollbar.classList.remove("is-visible");
         scrollHideTimer = null;
       }, 700);
     },
@@ -703,7 +746,25 @@ function setLayoutLocked(locked: boolean): void {
 }
 
 function updateTaskOverflowState(): void {
-  tasksView.classList.toggle("has-overflow", activeList.scrollHeight > tasksView.clientHeight + 1);
+  const scrollHeight = activeList.scrollHeight;
+  const clientHeight = tasksView.clientHeight;
+  const hasOverflow = scrollHeight > clientHeight + 1;
+  tasksView.classList.toggle("has-overflow", hasOverflow);
+  taskScrollbar.hidden = !hasOverflow;
+  if (!hasOverflow) {
+    taskScrollbar.classList.remove("is-visible");
+    taskScrollbarThumb.style.height = "";
+    taskScrollbarThumb.style.transform = "";
+    return;
+  }
+
+  const trackHeight = taskScrollbar.clientHeight;
+  const thumbHeight = Math.max(18, Math.round((clientHeight / scrollHeight) * trackHeight));
+  const maxTop = Math.max(0, trackHeight - thumbHeight);
+  const maxScroll = Math.max(1, scrollHeight - clientHeight);
+  const top = Math.round((tasksView.scrollTop / maxScroll) * maxTop);
+  taskScrollbarThumb.style.height = `${thumbHeight}px`;
+  taskScrollbarThumb.style.transform = `translateY(${top}px)`;
 }
 
 resetForm();

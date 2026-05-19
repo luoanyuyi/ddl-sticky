@@ -167,18 +167,9 @@ button {
 }
 
 #tasks-view {
+  position: relative;
   overscroll-behavior: contain;
-  scrollbar-color: transparent transparent;
   scrollbar-width: none;
-}
-
-#tasks-view.has-overflow {
-  padding-right: 2px;
-}
-
-#tasks-view.is-scrolling {
-  scrollbar-color: rgba(60, 60, 67, 0.18) transparent;
-  scrollbar-width: thin;
 }
 
 #tasks-view::-webkit-scrollbar {
@@ -186,23 +177,35 @@ button {
   height: 0;
 }
 
-#tasks-view.is-scrolling::-webkit-scrollbar {
-  width: 5px;
-}
-
-#tasks-view::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-#tasks-view::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: rgba(60, 60, 67, 0.16);
-}
-
 .task-list {
   display: grid;
   gap: 2px;
   padding: 0 0 4px;
+}
+
+.task-scrollbar {
+  position: absolute;
+  top: 31px;
+  right: 5px;
+  bottom: 8px;
+  z-index: 4;
+  width: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.task-scrollbar.is-visible {
+  opacity: 1;
+}
+
+.task-scrollbar span {
+  position: absolute;
+  right: 0;
+  left: 0;
+  min-height: 18px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.16);
 }
 
 .task-row {

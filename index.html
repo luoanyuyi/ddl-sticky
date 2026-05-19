@@ -2,76 +2,89 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="/src/styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DDL</title>
-    <script type="module" src="/src/main.ts" defer></script>
+    <title>DDL Sticky</title>
+    <script type="module" src="/src/main.ts"></script>
   </head>
-
   <body>
     <main class="shell">
-      <section class="view view-active" id="tasks-view" aria-label="待办">
-        <div class="task-list" id="active-list"></div>
-        <button class="add-button" id="add-button" type="button" aria-label="添加任务">+</button>
+      <section id="tasks-view" class="view view-active" aria-label="待办清单">
+        <div id="active-list" class="task-list"></div>
       </section>
 
-      <section class="view" id="calendar-view" aria-label="日历">
-        <div class="calendar-head">
-          <button class="plain-button" id="prev-month-button" type="button" aria-label="上个月">‹</button>
-          <strong id="calendar-title"></strong>
-          <button class="plain-button" id="next-month-button" type="button" aria-label="下个月">›</button>
+      <section id="calendar-view" class="calendar-panel" hidden aria-label="日历">
+        <div class="panel-head">
+          <button id="close-calendar-button" class="icon-button" type="button" aria-label="关闭日历">×</button>
+          <div class="month-switcher">
+            <button id="prev-month-button" class="plain-button" type="button" aria-label="上个月">‹</button>
+            <strong id="calendar-title"></strong>
+            <button id="next-month-button" class="plain-button" type="button" aria-label="下个月">›</button>
+          </div>
         </div>
-        <div class="weekday-row">
-          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        <div class="weekday-row" aria-hidden="true">
+          <span>一</span>
+          <span>二</span>
+          <span>三</span>
+          <span>四</span>
+          <span>五</span>
+          <span>六</span>
+          <span>日</span>
         </div>
-        <div class="calendar-grid" id="calendar-grid"></div>
+        <div id="calendar-grid" class="calendar-grid"></div>
+        <div class="selected-day">
+          <p id="selected-date-title" class="selected-date-title">选择日期查看待办</p>
+          <div id="selected-date-list" class="selected-date-list"></div>
+        </div>
       </section>
 
-      <section class="view" id="settings-view" aria-label="设置">
+      <div class="quick-actions" aria-label="快捷操作">
+        <button id="calendar-button" class="calendar-button" type="button" aria-label="打开日历">
+          <span aria-hidden="true"></span>
+        </button>
+        <button id="add-button" class="add-button" type="button" aria-label="添加待办">+</button>
+      </div>
+
+      <p id="status" class="status" aria-live="polite"></p>
+    </main>
+
+    <dialog id="task-dialog" class="task-dialog">
+      <form id="task-form" class="task-form" method="dialog">
+        <div class="dialog-head">
+          <strong id="dialog-title">添加</strong>
+          <button id="close-dialog-button" class="close-button" type="button" aria-label="关闭">×</button>
+        </div>
+        <input id="title-input" name="title" type="text" placeholder="任务名称" autocomplete="off" required />
+        <div class="form-grid">
+          <input id="deadline-input" name="deadline" type="date" required />
+          <select id="priority-input" name="priority" aria-label="重要程度">
+            <option value="urgent">紧急</option>
+            <option value="high">高</option>
+            <option value="medium" selected>中</option>
+            <option value="low">低</option>
+          </select>
+        </div>
+        <textarea id="note-input" name="note" placeholder="备注，可不填"></textarea>
+        <div class="form-actions">
+          <button id="delete-edit-button" class="delete-button" type="button" hidden>删除</button>
+          <button class="save-button" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="settings-dialog" class="settings-dialog">
+      <form class="settings-form" method="dialog">
+        <div class="dialog-head">
+          <strong>设置</strong>
+          <button id="close-settings-button" class="close-button" type="button" aria-label="关闭设置">×</button>
+        </div>
         <label class="setting-row">
-          <span>开机自启</span>
+          <span>开机自启动</span>
           <input id="auto-start-input" type="checkbox" />
         </label>
         <label class="setting-row">
           <span>字体大小</span>
           <input id="font-size-input" type="range" min="12" max="18" step="1" />
         </label>
-      </section>
-
-      <nav class="tabbar" aria-label="切换视图">
-        <button class="tab-button active" data-view="tasks" type="button">待办</button>
-        <button class="tab-button" data-view="calendar" type="button">日历</button>
-        <button class="tab-button" data-view="settings" type="button">设置</button>
-      </nav>
-
-      <p class="status" id="status"></p>
-    </main>
-
-    <dialog class="task-dialog" id="task-dialog">
-      <form class="task-form" id="task-form">
-        <div class="dialog-head">
-          <strong id="dialog-title">添加</strong>
-          <button class="close-button" id="close-dialog-button" type="button" aria-label="关闭">×</button>
-        </div>
-
-        <input id="title-input" maxlength="80" placeholder="任务" required />
-
-        <div class="form-grid">
-          <input id="deadline-input" type="date" required />
-          <select id="priority-input" aria-label="重要程度">
-            <option value="medium">中</option>
-            <option value="urgent">紧急</option>
-            <option value="high">高</option>
-            <option value="low">低</option>
-          </select>
-        </div>
-
-        <textarea id="note-input" maxlength="240" placeholder="备注"></textarea>
-
-        <div class="form-actions">
-          <button class="delete-button" id="delete-edit-button" type="button" hidden>删除</button>
-          <button class="save-button" type="submit">保存</button>
-        </div>
       </form>
     </dialog>
   </body>

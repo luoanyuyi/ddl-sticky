@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import "./styles.css";
 
 type Priority = "low" | "medium" | "high" | "urgent";
 
@@ -24,19 +26,21 @@ type AppSettings = {
   autoStart: boolean;
 };
 
-const priorityMeta: Record<Priority, { label: string; rank: number }> = {
-  urgent: { label: "紧急", rank: 0 },
-  high: { label: "高", rank: 1 },
-  medium: { label: "中", rank: 2 },
-  low: { label: "低", rank: 3 },
+const priorityMeta: Record<Priority, { label: string; shortLabel: string; rank: number }> = {
+  urgent: { label: "紧急", shortLabel: "急", rank: 0 },
+  high: { label: "高", shortLabel: "高", rank: 1 },
+  medium: { label: "中", shortLabel: "中", rank: 2 },
+  low: { label: "低", shortLabel: "低", rank: 3 },
 };
 
 let store: Store = { active: [], history: [] };
 let settings: AppSettings = { fontSize: 14, autoStart: false };
 let editingId: string | null = null;
 let calendarBase = new Date();
+let selectedCalendarDate = todayString();
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
+const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
 const dialog = mustQuery<HTMLDialogElement>("#task-dialog");
 const dialogTitle = mustQuery<HTMLElement>("#dialog-title");
 const closeDialogButton = mustQuery<HTMLButtonElement>("#close-dialog-button");
@@ -48,14 +52,16 @@ const form = mustQuery<HTMLFormElement>("#task-form");
 const deleteEditButton = mustQuery<HTMLButtonElement>("#delete-edit-button");
 const activeList = mustQuery<HTMLElement>("#active-list");
 const statusEl = mustQuery<HTMLElement>("#status");
-const tasksView = mustQuery<HTMLElement>("#tasks-view");
 const calendarView = mustQuery<HTMLElement>("#calendar-view");
-const settingsView = mustQuery<HTMLElement>("#settings-view");
-const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".tab-button"));
+const closeCalendarButton = mustQuery<HTMLButtonElement>("#close-calendar-button");
 const calendarTitle = mustQuery<HTMLElement>("#calendar-title");
 const calendarGrid = mustQuery<HTMLElement>("#calendar-grid");
+const selectedDateTitle = mustQuery<HTMLElement>("#selected-date-title");
+const selectedDateList = mustQuery<HTMLElement>("#selected-date-list");
 const prevMonthButton = mustQuery<HTMLButtonElement>("#prev-month-button");
 const nextMonthButton = mustQuery<HTMLButtonElement>("#next-month-button");
+const settingsDialog = mustQuery<HTMLDialogElement>("#settings-dialog");
+const closeSettingsButton = mustQuery<HTMLButtonElement>("#close-settings-button");
 const autoStartInput = mustQuery<HTMLInputElement>("#auto-start-input");
 const fontSizeInput = mustQuery<HTMLInputElement>("#font-size-input");
 
@@ -78,13 +84,17 @@ function toDateInputValue(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+function parseDate(value: string): Date {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
 function createId(): string {
   return `${Date.now().toString(36)}-${crypto.randomUUID()}`;
 }
 
 function getDayDiff(deadline: string): number {
-  const [year, month, day] = deadline.split("-").map(Number);
-  const target = new Date(year, month - 1, day);
+  const target = parseDate(deadline);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((target.getTime() - today.getTime()) / 86_400_000);
@@ -138,6 +148,16 @@ async function persistSettings(): Promise<void> {
 function setStatus(message: string, isError = false): void {
   statusEl.textContent = message;
   statusEl.classList.toggle("error", isError);
+  if (!message) {
+    return;
+  }
+
+  window.setTimeout(() => {
+    if (statusEl.textContent === message) {
+      statusEl.textContent = "";
+      statusEl.classList.remove("error");
+    }
+  }, 1800);
 }
 
 async function saveStoreAndRender(message: string): Promise<void> {
@@ -197,23 +217,10 @@ function closeDialog(): void {
   resetForm();
 }
 
-function switchView(view: "tasks" | "calendar" | "settings"): void {
-  tasksView.classList.toggle("view-active", view === "tasks");
-  calendarView.classList.toggle("view-active", view === "calendar");
-  settingsView.classList.toggle("view-active", view === "settings");
-
-  tabButtons.forEach((button) => {
-    button.classList.toggle("active", button.dataset.view === view);
-  });
-
-  if (view === "calendar") {
-    renderCalendar();
-  }
-}
-
 function renderAll(): void {
   renderTasks();
   renderCalendar();
+  renderSelectedDate();
 }
 
 function renderTasks(): void {
@@ -294,10 +301,13 @@ function renderCalendar(): void {
   const firstDay = new Date(year, month, 1);
   const offset = (firstDay.getDay() + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const taskCountByDate = new Map<string, number>();
+  const highestPriorityByDate = new Map<string, Priority>();
 
-  for (const task of [...store.active, ...store.history]) {
-    taskCountByDate.set(task.deadline, (taskCountByDate.get(task.deadline) ?? 0) + 1);
+  for (const task of store.active) {
+    const current = highestPriorityByDate.get(task.deadline);
+    if (!current || priorityMeta[task.priority].rank < priorityMeta[current].rank) {
+      highestPriorityByDate.set(task.deadline, task.priority);
+    }
   }
 
   for (let i = 0; i < offset; i += 1) {
@@ -307,17 +317,30 @@ function renderCalendar(): void {
   for (let day = 1; day <= daysInMonth; day += 1) {
     const date = new Date(year, month, day);
     const key = toDateInputValue(date);
-    const count = taskCountByDate.get(key);
+    const priority = highestPriorityByDate.get(key);
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className = "day-cell";
-    cell.innerHTML = `<span>${day}</span><small>${count ?? ""}</small>`;
+    cell.addEventListener("click", () => selectCalendarDate(key));
+
+    const label = document.createElement("span");
+    label.textContent = String(day);
+    cell.append(label);
+
     if (key === todayString()) {
       cell.classList.add("today");
     }
-    if (count) {
-      cell.classList.add("has-task");
+    if (key === selectedCalendarDate) {
+      cell.classList.add("selected");
     }
+    if (priority) {
+      cell.classList.add("has-task", `priority-${priority}`);
+      cell.setAttribute("aria-label", `${key}，${priorityMeta[priority].label}`);
+      const mark = document.createElement("small");
+      mark.textContent = priorityMeta[priority].shortLabel;
+      cell.append(mark);
+    }
+
     calendarGrid.append(cell);
   }
 }
@@ -326,6 +349,60 @@ function blankDay(): HTMLElement {
   const element = document.createElement("div");
   element.className = "day-cell blank";
   return element;
+}
+
+function selectCalendarDate(date: string): void {
+  selectedCalendarDate = date;
+  renderCalendar();
+  renderSelectedDate();
+}
+
+function renderSelectedDate(): void {
+  selectedDateTitle.textContent = new Intl.DateTimeFormat("zh-CN", {
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  }).format(parseDate(selectedCalendarDate));
+  selectedDateList.innerHTML = "";
+
+  const tasks = sortActive(store.active.filter((task) => task.deadline === selectedCalendarDate));
+  if (tasks.length === 0) {
+    selectedDateList.append(emptyState("这天没有待办"));
+    return;
+  }
+
+  for (const task of tasks) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = `selected-task priority-${task.priority}`;
+    item.addEventListener("click", () => openEditDialog(task.id));
+
+    const title = document.createElement("span");
+    title.textContent = task.title;
+
+    const priority = document.createElement("small");
+    priority.textContent = priorityMeta[task.priority].label;
+
+    item.append(title, priority);
+    selectedDateList.append(item);
+  }
+}
+
+function toggleCalendar(): void {
+  calendarView.hidden = !calendarView.hidden;
+  if (!calendarView.hidden) {
+    selectedCalendarDate = todayString();
+    calendarBase = parseDate(selectedCalendarDate);
+    renderCalendar();
+    renderSelectedDate();
+  }
+}
+
+function openSettingsDialog(): void {
+  applySettings();
+  if (!settingsDialog.open) {
+    settingsDialog.showModal();
+  }
 }
 
 form.addEventListener("submit", (event) => {
@@ -375,23 +452,19 @@ form.addEventListener("submit", (event) => {
 });
 
 addButton.addEventListener("click", openCreateDialog);
+calendarButton.addEventListener("click", toggleCalendar);
+closeCalendarButton.addEventListener("click", () => {
+  calendarView.hidden = true;
+});
 closeDialogButton.addEventListener("click", closeDialog);
 dialog.addEventListener("close", resetForm);
+closeSettingsButton.addEventListener("click", () => settingsDialog.close());
 
 deleteEditButton.addEventListener("click", () => {
   if (editingId) {
     void deleteActiveTask(editingId);
   }
   closeDialog();
-});
-
-tabButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    const view = button.dataset.view;
-    if (view === "tasks" || view === "calendar" || view === "settings") {
-      switchView(view);
-    }
-  });
 });
 
 prevMonthButton.addEventListener("click", () => {
@@ -454,8 +527,16 @@ async function snapIfNeeded(): Promise<void> {
 }
 
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && dialog.open) {
+  if (event.key !== "Escape") {
+    return;
+  }
+
+  if (dialog.open) {
     closeDialog();
+  } else if (settingsDialog.open) {
+    settingsDialog.close();
+  } else if (!calendarView.hidden) {
+    calendarView.hidden = true;
   }
 });
 
@@ -465,3 +546,4 @@ window.addEventListener("pointerup", () => {
 
 resetForm();
 void loadData();
+void listen("open-settings", openSettingsDialog);

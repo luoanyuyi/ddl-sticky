@@ -1,6 +1,15 @@
 use serde::{Deserialize, Serialize};
-use std::{env, fs, path::PathBuf};
-use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, Manager, PhysicalPosition, Window, WindowEvent};
+use std::{
+    env, fs,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
+use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, Emitter, Manager, PhysicalPosition, Window, WindowEvent};
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const STORE_FILE: &str = "tasks.json";
@@ -127,7 +136,7 @@ fn snap_to_edge(window: tauri::WebviewWindow) -> Result<(), String> {
     snap_webview_window(&window)
 }
 
-fn snap_window(window: &Window) -> Result<(), String> {
+fn snap_webview_window(window: &tauri::WebviewWindow) -> Result<(), String> {
     snap_position(
         window
             .current_monitor()
@@ -148,7 +157,7 @@ fn snap_window(window: &Window) -> Result<(), String> {
     )
 }
 
-fn snap_webview_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+fn snap_window(window: &Window) -> Result<(), String> {
     snap_position(
         window
             .current_monitor()
@@ -180,26 +189,30 @@ where
 {
     let monitor_position = monitor.position();
     let monitor_size = monitor.size();
-    let margin = 10;
+    let margin = 0;
     let threshold = 28;
 
     let left = monitor_position.x + margin;
     let top = monitor_position.y + margin;
-    let right = monitor_position.x + monitor_size.width as i32 - size.width as i32 - margin;
-    let bottom = monitor_position.y + monitor_size.height as i32 - size.height as i32 - margin;
+    let monitor_right = monitor_position.x + monitor_size.width as i32;
+    let monitor_bottom = monitor_position.y + monitor_size.height as i32;
+    let right = monitor_right - size.width as i32 - margin;
+    let bottom = monitor_bottom - size.height as i32 - margin;
+    let window_right = position.x + size.width as i32;
+    let window_bottom = position.y + size.height as i32;
 
     let mut x = position.x;
     let mut y = position.y;
 
     if (position.x - left).abs() <= threshold {
         x = left;
-    } else if (position.x - right).abs() <= threshold {
+    } else if (window_right - (monitor_right - margin)).abs() <= threshold {
         x = right;
     }
 
     if (position.y - top).abs() <= threshold {
         y = top;
-    } else if (position.y - bottom).abs() <= threshold {
+    } else if (window_bottom - (monitor_bottom - margin)).abs() <= threshold {
         y = bottom;
     }
 
@@ -229,19 +242,22 @@ fn set_auto_start(enabled: bool) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let move_generation = Arc::new(AtomicU64::new(0));
+
     tauri::Builder::default()
         .setup(|app| {
             let menu = MenuBuilder::new(app)
-                .text("show", "Show")
-                .text("hide", "Hide")
+                .text("show", "显示")
+                .text("settings", "设置")
+                .text("hide", "隐藏")
                 .separator()
-                .text("quit", "Quit")
+                .text("quit", "退出")
                 .build()?;
 
             let icon = app.default_window_icon().cloned();
             let mut tray = TrayIconBuilder::with_id("main")
                 .menu(&menu)
-                .show_menu_on_left_click(true)
+                .show_menu_on_left_click(false)
                 .tooltip("DDL Sticky");
 
             if let Some(icon) = icon {
@@ -249,6 +265,9 @@ pub fn run() {
             }
 
             tray.build(app)?;
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.hide();
+            }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -256,6 +275,13 @@ pub fn run() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
+                }
+            }
+            "settings" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                    let _ = window.emit("open-settings", ());
                 }
             }
             "hide" => {
@@ -266,13 +292,21 @@ pub fn run() {
             "quit" => app.exit(0),
             _ => {}
         })
-        .on_window_event(|window, event| match event {
+        .on_window_event(move |window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
             }
             WindowEvent::Moved(_) => {
-                let _ = snap_window(window);
+                let current = move_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                let generation = Arc::clone(&move_generation);
+                let window = window.clone();
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(180));
+                    if generation.load(Ordering::Relaxed) == current {
+                        let _ = snap_window(&window);
+                    }
+                });
             }
             _ => {}
         })

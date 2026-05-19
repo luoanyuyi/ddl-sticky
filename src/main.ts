@@ -246,8 +246,10 @@ function applySettings(): void {
   const safeFontSize = Math.min(18, Math.max(12, Number(settings.fontSize) || 14));
   settings.fontSize = safeFontSize;
   document.documentElement.style.setProperty("--app-font-size", `${safeFontSize}px`);
-  autoStartInput.checked = Boolean(settings.autoStart);
-  fontSizeInput.value = String(safeFontSize);
+  if (!isCalendarWindow) {
+    autoStartInput.checked = Boolean(settings.autoStart);
+    fontSizeInput.value = String(safeFontSize);
+  }
 }
 
 function applyWindowMode(): void {
@@ -490,6 +492,10 @@ async function openCalendarWindow(): Promise<void> {
   await invoke("open_calendar_window").catch((error) => setStatus(String(error), true));
 }
 
+async function closeCalendarWindow(): Promise<void> {
+  await invoke("close_calendar_window").catch((error) => setStatus(String(error), true));
+}
+
 async function openSettingsDialog(): Promise<void> {
   await ensureSurface("settings");
   applySettings();
@@ -498,105 +504,113 @@ async function openSettingsDialog(): Promise<void> {
   }
 }
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
+function bindMainEvents(): void {
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
 
-  const title = titleInput.value.trim();
-  const deadline = deadlineInput.value;
-  const priority = priorityInput.value as Priority;
+    const title = titleInput.value.trim();
+    const deadline = deadlineInput.value;
+    const priority = priorityInput.value as Priority;
 
-  if (!title || !deadline) {
-    setStatus("请填写任务名和日期", true);
-    return;
-  }
-
-  const now = new Date().toISOString();
-
-  if (editingId) {
-    const task = store.active.find((item) => item.id === editingId);
-    if (!task) {
-      closeDialog();
-      setStatus("任务不存在", true);
+    if (!title || !deadline) {
+      setStatus("请填写任务名和日期", true);
       return;
     }
-    task.title = title;
-    task.deadline = deadline;
-    task.priority = priority;
-    task.note = "";
-    task.updatedAt = now;
-    void saveStoreAndRender("已更新");
-  } else {
-    store.active.push({
-      id: createId(),
-      title,
-      deadline,
-      priority,
-      note: "",
-      done: false,
-      createdAt: now,
-      updatedAt: now,
-      completedAt: null,
-    });
-    void saveStoreAndRender("已添加");
-  }
 
-  closeDialog();
-});
+    const now = new Date().toISOString();
 
-addButton.addEventListener("click", () => void openCreateDialog());
-calendarButton.addEventListener("click", () => void openCalendarWindow());
-dragZone.addEventListener("pointerdown", (event) => {
-  if (event.button === 0) {
+    if (editingId) {
+      const task = store.active.find((item) => item.id === editingId);
+      if (!task) {
+        closeDialog();
+        setStatus("任务不存在", true);
+        return;
+      }
+      task.title = title;
+      task.deadline = deadline;
+      task.priority = priority;
+      task.note = "";
+      task.updatedAt = now;
+      void saveStoreAndRender("已更新");
+    } else {
+      store.active.push({
+        id: createId(),
+        title,
+        deadline,
+        priority,
+        note: "",
+        done: false,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      });
+      void saveStoreAndRender("已添加");
+    }
+
+    closeDialog();
+  });
+
+  addButton.addEventListener("click", () => void openCreateDialog());
+  calendarButton.addEventListener("click", () => void openCalendarWindow());
+  dragZone.addEventListener("pointerdown", (event) => {
+    if (event.button === 0) {
+      void invoke("start_window_drag");
+    }
+  });
+  closeDialogButton.addEventListener("click", closeDialog);
+  dialog.addEventListener("close", resetForm);
+  closeSettingsButton.addEventListener("click", () => settingsDialog.close());
+  hideWindowButton.addEventListener("click", () => void invoke("minimize_window"));
+  maximizeWindowButton.addEventListener("click", () => void invoke("toggle_maximize"));
+  closeWindowButton.addEventListener("click", () => void invoke("hide_window"));
+
+  deleteEditButton.addEventListener("click", () => {
+    if (editingId) {
+      void deleteActiveTask(editingId);
+    }
+    closeDialog();
+  });
+
+  autoStartInput.addEventListener("change", () => {
+    settings.autoStart = autoStartInput.checked;
+    void persistSettings().catch((error) => setStatus(String(error), true));
+  });
+
+  fontSizeInput.addEventListener("input", () => {
+    settings.fontSize = Number(fontSizeInput.value);
+    applySettings();
+  });
+
+  fontSizeInput.addEventListener("change", () => {
+    void persistSettings().catch((error) => setStatus(String(error), true));
+  });
+
+  void listen("open-settings", () => void openSettingsDialog());
+}
+
+function bindCalendarEvents(): void {
+  panelHead.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) {
+      return;
+    }
+    if (event.target instanceof Element && event.target.closest("button")) {
+      return;
+    }
     void invoke("start_window_drag");
-  }
-});
-panelHead.addEventListener("pointerdown", (event) => {
-  if (!isCalendarWindow || event.button !== 0) {
-    return;
-  }
-  if (event.target instanceof Element && event.target.closest("button")) {
-    return;
-  }
-  void invoke("start_window_drag");
-});
-closeCalendarButton.addEventListener("click", () => void invoke("close_calendar_window"));
-closeDialogButton.addEventListener("click", closeDialog);
-dialog.addEventListener("close", resetForm);
-closeSettingsButton.addEventListener("click", () => settingsDialog.close());
-hideWindowButton.addEventListener("click", () => void invoke("minimize_window"));
-maximizeWindowButton.addEventListener("click", () => void invoke("toggle_maximize"));
-closeWindowButton.addEventListener("click", () => void invoke("hide_window"));
+  });
 
-deleteEditButton.addEventListener("click", () => {
-  if (editingId) {
-    void deleteActiveTask(editingId);
-  }
-  closeDialog();
-});
+  closeCalendarButton.addEventListener("click", () => void closeCalendarWindow());
 
-prevMonthButton.addEventListener("click", () => {
-  calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() - 1, 1);
-  renderCalendar();
-});
+  prevMonthButton.addEventListener("click", () => {
+    calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() - 1, 1);
+    renderCalendar();
+  });
 
-nextMonthButton.addEventListener("click", () => {
-  calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() + 1, 1);
-  renderCalendar();
-});
-
-autoStartInput.addEventListener("change", () => {
-  settings.autoStart = autoStartInput.checked;
-  void persistSettings().catch((error) => setStatus(String(error), true));
-});
-
-fontSizeInput.addEventListener("input", () => {
-  settings.fontSize = Number(fontSizeInput.value);
-  applySettings();
-});
-
-fontSizeInput.addEventListener("change", () => {
-  void persistSettings().catch((error) => setStatus(String(error), true));
-});
+  nextMonthButton.addEventListener("click", () => {
+    calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() + 1, 1);
+    renderCalendar();
+  });
+}
 
 async function completeTask(id: string, row: HTMLElement): Promise<void> {
   row.classList.add("task-completing");
@@ -638,21 +652,28 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-window.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") {
-    return;
-  }
+function bindKeyboardEvents(): void {
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") {
+      return;
+    }
 
-  if (isCalendarWindow) {
-    void invoke("close_calendar_window");
-  } else if (dialog.open) {
-    closeDialog();
-  } else if (settingsDialog.open) {
-    settingsDialog.close();
-  }
-});
+    if (isCalendarWindow) {
+      void closeCalendarWindow();
+    } else if (dialog.open) {
+      closeDialog();
+    } else if (settingsDialog.open) {
+      settingsDialog.close();
+    }
+  });
+}
 
 applyWindowMode();
-resetForm();
+if (isCalendarWindow) {
+  bindCalendarEvents();
+} else {
+  resetForm();
+  bindMainEvents();
+}
+bindKeyboardEvents();
 void loadData();
-void listen("open-settings", () => void openSettingsDialog());

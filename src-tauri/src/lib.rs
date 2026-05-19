@@ -3,7 +3,7 @@ use std::{
     env, fs,
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, OnceLock,
     },
     thread,
@@ -320,41 +320,41 @@ fn ensure_surface_size(window: tauri::WebviewWindow, surface: String) -> Result<
 
 #[tauri::command]
 fn open_calendar_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(CALENDAR_WINDOW_LABEL) {
-        window.show().map_err(|err| format!("Cannot show calendar: {err}"))?;
-        window.center().map_err(|err| format!("Cannot center calendar: {err}"))?;
-        window
-            .set_focus()
-            .map_err(|err| format!("Cannot focus calendar: {err}"))?;
-        return Ok(());
-    }
+    let app_handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(window) = app_handle.get_webview_window(CALENDAR_WINDOW_LABEL) {
+            let _ = window.show();
+            let _ = window.center();
+            let _ = window.set_focus();
+            return;
+        }
 
-    WebviewWindowBuilder::new(
-        &app,
-        CALENDAR_WINDOW_LABEL,
-        WebviewUrl::App("index.html".into()),
-    )
-    .title("日历")
-    .inner_size(420.0, 560.0)
-    .min_inner_size(360.0, 460.0)
-    .resizable(true)
-    .decorations(false)
-    .center()
-    .prevent_overflow()
-    .build()
-    .map_err(|err| format!("Cannot open calendar: {err}"))?;
-
-    Ok(())
+        let _ = WebviewWindowBuilder::new(
+            &app_handle,
+            CALENDAR_WINDOW_LABEL,
+            WebviewUrl::App("index.html".into()),
+        )
+        .title("日历")
+        .inner_size(420.0, 560.0)
+        .min_inner_size(360.0, 460.0)
+        .resizable(true)
+        .decorations(false)
+        .center()
+        .prevent_overflow()
+        .build();
+    })
+    .map_err(|err| format!("Cannot schedule calendar open: {err}"))
 }
 
 #[tauri::command]
-fn close_calendar_window(window: tauri::WebviewWindow) -> Result<(), String> {
-    if window.label() == CALENDAR_WINDOW_LABEL {
-        window
-            .destroy()
-            .map_err(|err| format!("Cannot close calendar: {err}"))?;
-    }
-    Ok(())
+fn close_calendar_window(app: tauri::AppHandle) -> Result<(), String> {
+    let app_handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(window) = app_handle.get_webview_window(CALENDAR_WINDOW_LABEL) {
+            let _ = window.destroy();
+        }
+    })
+    .map_err(|err| format!("Cannot schedule calendar close: {err}"))
 }
 
 fn fit_window_to_work_area(
@@ -618,6 +618,7 @@ pub fn run() {
     }
 
     let move_generation = Arc::new(AtomicU64::new(0));
+    let move_worker_scheduled = Arc::new(AtomicBool::new(false));
 
     tauri::Builder::default()
         .setup(|app| {
@@ -702,12 +703,24 @@ pub fn run() {
                 }
 
                 let current = move_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                if move_worker_scheduled.swap(true, Ordering::AcqRel) {
+                    return;
+                }
+
                 let generation = Arc::clone(&move_generation);
+                let worker_scheduled = Arc::clone(&move_worker_scheduled);
                 let window = window.clone();
                 thread::spawn(move || {
-                    thread::sleep(Duration::from_millis(180));
-                    if generation.load(Ordering::Relaxed) == current {
-                        let _ = snap_window_to_horizontal_edge(&window);
+                    let mut observed = current;
+                    loop {
+                        thread::sleep(Duration::from_millis(180));
+                        let latest = generation.load(Ordering::Acquire);
+                        if latest == observed {
+                            let _ = snap_window_to_horizontal_edge(&window);
+                            worker_scheduled.store(false, Ordering::Release);
+                            break;
+                        }
+                        observed = latest;
                     }
                 });
             }

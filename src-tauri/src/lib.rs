@@ -211,7 +211,7 @@ fn save_settings(app: tauri::AppHandle, settings: AppSettings) -> Result<(), Str
 
 #[tauri::command]
 fn snap_to_edge(window: tauri::WebviewWindow) -> Result<(), String> {
-    snap_webview_window(&window)
+    snap_webview_window_to_horizontal_edge(&window)
 }
 
 #[tauri::command]
@@ -251,61 +251,55 @@ fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
         .map_err(|err| format!("Cannot start window drag: {err}"))
 }
 
-fn snap_webview_window(window: &tauri::WebviewWindow) -> Result<(), String> {
-    snap_position(
+fn snap_webview_window_to_horizontal_edge(window: &tauri::WebviewWindow) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|err| format!("Cannot get current monitor: {err}"))?
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .ok_or("Cannot find monitor")?;
+    let position = window
+        .outer_position()
+        .map_err(|err| format!("Cannot get window position: {err}"))?;
+    let size = window
+        .outer_size()
+        .map_err(|err| format!("Cannot get window size: {err}"))?;
+
+    if let Some(x) = snapped_x(monitor, position, size) {
         window
-            .current_monitor()
-            .map_err(|err| format!("Cannot get current monitor: {err}"))?
-            .or_else(|| window.primary_monitor().ok().flatten())
-            .ok_or("Cannot find monitor")?,
-        window
-            .inner_position()
-            .or_else(|_| window.outer_position())
-            .map_err(|err| format!("Cannot get window position: {err}"))?,
-        window
-            .inner_size()
-            .or_else(|_| window.outer_size())
-            .map_err(|err| format!("Cannot get window size: {err}"))?,
-        |x, y| {
-            window
-                .set_position(PhysicalPosition::new(x, y))
-                .map_err(|err| format!("Cannot snap window: {err}"))
-        },
-    )
+            .set_position(PhysicalPosition::new(x, position.y))
+            .map_err(|err| format!("Cannot snap window: {err}"))?;
+    }
+
+    Ok(())
 }
 
-fn snap_window(window: &Window) -> Result<(), String> {
-    snap_position(
+fn snap_window_to_horizontal_edge(window: &Window) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|err| format!("Cannot get current monitor: {err}"))?
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .ok_or("Cannot find monitor")?;
+    let position = window
+        .outer_position()
+        .map_err(|err| format!("Cannot get window position: {err}"))?;
+    let size = window
+        .outer_size()
+        .map_err(|err| format!("Cannot get window size: {err}"))?;
+
+    if let Some(x) = snapped_x(monitor, position, size) {
         window
-            .current_monitor()
-            .map_err(|err| format!("Cannot get current monitor: {err}"))?
-            .or_else(|| window.primary_monitor().ok().flatten())
-            .ok_or("Cannot find monitor")?,
-        window
-            .inner_position()
-            .or_else(|_| window.outer_position())
-            .map_err(|err| format!("Cannot get window position: {err}"))?,
-        window
-            .inner_size()
-            .or_else(|_| window.outer_size())
-            .map_err(|err| format!("Cannot get window size: {err}"))?,
-        |x, y| {
-            window
-                .set_position(PhysicalPosition::new(x, y))
-                .map_err(|err| format!("Cannot snap window: {err}"))
-        },
-    )
+            .set_position(PhysicalPosition::new(x, position.y))
+            .map_err(|err| format!("Cannot snap window: {err}"))?;
+    }
+
+    Ok(())
 }
 
-fn snap_position<F>(
+fn snapped_x(
     monitor: tauri::Monitor,
     position: PhysicalPosition<i32>,
     size: tauri::PhysicalSize<u32>,
-    mut apply: F,
-) -> Result<(), String>
-where
-    F: FnMut(i32, i32) -> Result<(), String>,
-{
+) -> Option<i32> {
     let monitor_position = monitor.position();
     let monitor_size = monitor.size();
     let threshold = 36;
@@ -315,20 +309,14 @@ where
     let right = monitor_right - size.width as i32;
     let window_right = position.x + size.width as i32;
 
-    let mut x = position.x;
-    let y = position.y;
-
     if (position.x - left).abs() <= threshold {
-        x = left;
-    } else if (window_right - monitor_right).abs() <= threshold {
-        x = right;
+        return Some(left);
+    }
+    if (window_right - monitor_right).abs() <= threshold {
+        return Some(right);
     }
 
-    if x != position.x {
-        apply(x, y)?;
-    }
-
-    Ok(())
+    None
 }
 
 fn set_auto_start(enabled: bool) -> Result<(), String> {
@@ -452,7 +440,7 @@ pub fn run() {
                 thread::spawn(move || {
                     thread::sleep(Duration::from_millis(180));
                     if generation.load(Ordering::Relaxed) == current {
-                        let _ = snap_window(&window);
+                        let _ = snap_window_to_horizontal_edge(&window);
                     }
                 });
             }

@@ -572,14 +572,6 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-async function snapIfNeeded(): Promise<void> {
-  try {
-    await invoke("snap_to_edge");
-  } catch {
-    // Edge snapping is best-effort.
-  }
-}
-
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") {
     return;
@@ -592,10 +584,6 @@ window.addEventListener("keydown", (event) => {
   } else if (!calendarView.hidden) {
     calendarView.hidden = true;
   }
-});
-
-window.addEventListener("pointerup", () => {
-  void snapIfNeeded();
 });
 
 resetForm();

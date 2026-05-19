@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DDL 待办</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <div>
+          <p class="eyebrow">桌面 DDL</p>
+          <h1>待办贴片</h1>
+        </div>
+        <div class="summary" id="summary">0 件</div>
+      </header>
+
+      <form class="task-form" id="task-form">
+        <input id="title-input" maxlength="80" placeholder="任务 / 人物名" required />
+        <div class="form-grid">
+          <input id="deadline-input" type="date" required />
+          <select id="priority-input" aria-label="重要程度">
+            <option value="medium">中</option>
+            <option value="urgent">紧急</option>
+            <option value="high">高</option>
+            <option value="low">低</option>
+          </select>
+        </div>
+        <textarea id="note-input" maxlength="240" placeholder="备注，可不填"></textarea>
+        <div class="form-actions">
+          <button type="submit" id="submit-button">添加</button>
+          <button type="button" class="ghost" id="cancel-edit-button" hidden>取消编辑</button>
+        </div>
+      </form>
+
+      <section class="panel">
+        <div class="section-title">
+          <span>当前任务</span>
+          <small>建议不超过 10 件</small>
+        </div>
+        <div class="task-list" id="active-list"></div>
+      </section>
+
+      <section class="panel history-panel">
+        <button class="history-toggle" id="history-toggle" type="button">
+          历史记录 <span id="history-count">0</span>
+        </button>
+        <div class="task-list history-list" id="history-list" hidden></div>
+      </section>
+
+      <p class="status" id="status"></p>
+    </main>
+  </body>
+</html>

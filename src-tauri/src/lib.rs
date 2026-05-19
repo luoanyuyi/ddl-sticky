@@ -75,7 +75,9 @@ struct AppSettings {
 struct WindowLayout {
     x: i32,
     y: i32,
+    #[serde(default = "default_window_width")]
     width: u32,
+    #[serde(default = "default_window_height")]
     height: u32,
 }
 
@@ -95,6 +97,14 @@ fn data_path(app: &tauri::AppHandle, file_name: &str) -> Result<PathBuf, String>
         .map_err(|err| format!("Cannot resolve app data directory: {err}"))?;
     fs::create_dir_all(&dir).map_err(|err| format!("Cannot create app data directory: {err}"))?;
     Ok(dir.join(file_name))
+}
+
+fn default_window_width() -> u32 {
+    330
+}
+
+fn default_window_height() -> u32 {
+    520
 }
 
 fn load_window_layout(app: &tauri::AppHandle) -> Result<Option<WindowLayout>, String> {
@@ -148,9 +158,9 @@ fn restore_window_layout(app: &tauri::AppHandle, window: &WebviewWindow) {
     if let Ok(Some(layout)) = load_window_layout(app) {
         let width = layout.width.clamp(150, 2400);
         let height = layout.height.clamp(90, 1600);
-        let (x, y) = clamp_layout_to_monitor(window, layout.x, layout.y, width, height);
-        let _ = window.set_size(PhysicalSize::new(width, height));
-        let _ = window.set_position(PhysicalPosition::new(x, y));
+        let layout = clamp_layout_to_monitor(window, layout.x, layout.y, width, height);
+        let _ = window.set_size(PhysicalSize::new(layout.width, layout.height));
+        let _ = window.set_position(PhysicalPosition::new(layout.x, layout.y));
     }
 }
 
@@ -160,28 +170,37 @@ fn clamp_layout_to_monitor(
     y: i32,
     width: u32,
     height: u32,
-) -> (i32, i32) {
+) -> WindowLayout {
     let Some(monitor) = window.current_monitor().ok().flatten().or_else(|| {
         window
             .primary_monitor()
             .ok()
             .flatten()
     }) else {
-        return (x, y);
+        return WindowLayout {
+            x,
+            y,
+            width,
+            height,
+        };
     };
 
     let work_area = monitor.work_area();
     let monitor_position = &work_area.position;
     let monitor_size = &work_area.size;
-    let max_x = monitor_position.x + monitor_size.width as i32 - width as i32;
-    let max_y = monitor_position.y + monitor_size.height as i32 - height as i32;
+    let safe_width = width.clamp(150.min(monitor_size.width), monitor_size.width);
+    let safe_height = height.clamp(90.min(monitor_size.height), monitor_size.height);
+    let max_x = monitor_position.x + monitor_size.width as i32 - safe_width as i32;
+    let max_y = monitor_position.y + monitor_size.height as i32 - safe_height as i32;
     let safe_max_x = max_x.max(monitor_position.x);
     let safe_max_y = max_y.max(monitor_position.y);
 
-    (
-        x.clamp(monitor_position.x, safe_max_x),
-        y.clamp(monitor_position.y, safe_max_y),
-    )
+    WindowLayout {
+        x: x.clamp(monitor_position.x, safe_max_x),
+        y: y.clamp(monitor_position.y, safe_max_y),
+        width: safe_width,
+        height: safe_height,
+    }
 }
 
 fn center_window_on_monitor(window: &WebviewWindow) -> Result<(), String> {
@@ -319,56 +338,6 @@ fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .start_dragging()
         .map_err(|err| format!("Cannot start window drag: {err}"))
-}
-
-#[tauri::command]
-fn ensure_surface_size(window: tauri::WebviewWindow, surface: String) -> Result<(), String> {
-    let (min_width, min_height) = match surface.as_str() {
-        "calendar" => (390, 520),
-        "settings" => (330, 220),
-        _ => (340, 250),
-    };
-    fit_window_to_work_area(&window, min_width, min_height)
-}
-
-fn fit_window_to_work_area(
-    window: &tauri::WebviewWindow,
-    min_width: u32,
-    min_height: u32,
-) -> Result<(), String> {
-    let monitor = window
-        .current_monitor()
-        .map_err(|err| format!("Cannot get current monitor: {err}"))?
-        .or_else(|| window.primary_monitor().ok().flatten())
-        .ok_or("Cannot find monitor")?;
-    let work_area = monitor.work_area();
-    let current_size = window
-        .outer_size()
-        .map_err(|err| format!("Cannot get window size: {err}"))?;
-    let target_width = current_size.width.max(min_width).min(work_area.size.width);
-    let target_height = current_size.height.max(min_height).min(work_area.size.height);
-
-    if target_width != current_size.width || target_height != current_size.height {
-        window
-            .set_size(PhysicalSize::new(target_width, target_height))
-            .map_err(|err| format!("Cannot resize window: {err}"))?;
-    }
-
-    let position = window
-        .outer_position()
-        .map_err(|err| format!("Cannot get window position: {err}"))?;
-    let max_x = work_area.position.x + work_area.size.width as i32 - target_width as i32;
-    let max_y = work_area.position.y + work_area.size.height as i32 - target_height as i32;
-    let x = position.x.clamp(work_area.position.x, max_x.max(work_area.position.x));
-    let y = position.y.clamp(work_area.position.y, max_y.max(work_area.position.y));
-
-    if x != position.x || y != position.y {
-        window
-            .set_position(PhysicalPosition::new(x, y))
-            .map_err(|err| format!("Cannot keep window in work area: {err}"))?;
-    }
-
-    Ok(())
 }
 
 fn snap_webview_window_to_horizontal_edge(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -591,8 +560,8 @@ pub fn run() {
         return;
     }
 
-    let move_generation = Arc::new(AtomicU64::new(0));
-    let move_worker_scheduled = Arc::new(AtomicBool::new(false));
+    let layout_generation = Arc::new(AtomicU64::new(0));
+    let layout_worker_scheduled = Arc::new(AtomicBool::new(false));
 
     tauri::Builder::default()
         .setup(|app| {
@@ -664,14 +633,14 @@ pub fn run() {
                 }
                 let _ = window.hide();
             }
-            WindowEvent::Moved(_) => {
-                let current = move_generation.fetch_add(1, Ordering::Relaxed) + 1;
-                if move_worker_scheduled.swap(true, Ordering::AcqRel) {
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+                let current = layout_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                if layout_worker_scheduled.swap(true, Ordering::AcqRel) {
                     return;
                 }
 
-                let generation = Arc::clone(&move_generation);
-                let worker_scheduled = Arc::clone(&move_worker_scheduled);
+                let generation = Arc::clone(&layout_generation);
+                let worker_scheduled = Arc::clone(&layout_worker_scheduled);
                 let window = window.clone();
                 thread::spawn(move || {
                     let mut observed = current;
@@ -680,6 +649,11 @@ pub fn run() {
                         let latest = generation.load(Ordering::Acquire);
                         if latest == observed {
                             let _ = snap_window_to_horizontal_edge(&window);
+                            if let Some(webview_window) =
+                                window.app_handle().get_webview_window("main")
+                            {
+                                let _ = save_window_layout(window.app_handle(), &webview_window);
+                            }
                             worker_scheduled.store(false, Ordering::Release);
                             break;
                         }
@@ -700,8 +674,7 @@ pub fn run() {
             minimize_window,
             toggle_maximize,
             set_layout_locked,
-            start_window_drag,
-            ensure_surface_size
+            start_window_drag
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -33,8 +33,6 @@ type AppSettings = {
   autoStart: boolean;
 };
 
-type Surface = "task" | "calendar" | "settings";
-
 const priorityMeta: Record<Priority, { rank: number }> = {
   urgent: { rank: 0 },
   high: { rank: 1 },
@@ -257,15 +255,7 @@ function resetForm(): void {
   deleteEditButton.hidden = true;
 }
 
-async function ensureSurface(surface: Surface): Promise<void> {
-  if (layoutLocked) {
-    return;
-  }
-  await invoke("ensure_surface_size", { surface }).catch((error) => setStatus(String(error), true));
-}
-
 async function openCreateDialog(): Promise<void> {
-  await ensureSurface("task");
   resetForm();
   dialog.showModal();
   titleInput.focus();
@@ -277,7 +267,6 @@ async function openEditDialog(id: string): Promise<void> {
     return;
   }
 
-  await ensureSurface("task");
   editingId = id;
   dialogTitle.textContent = "编辑";
   titleInput.value = task.title;
@@ -476,7 +465,6 @@ function renderSelectedDate(): void {
 
 async function toggleCalendar(): Promise<void> {
   if (calendarView.hidden) {
-    await ensureSurface("calendar");
     selectedCalendarDate = null;
     calendarBase = new Date();
     calendarView.hidden = false;
@@ -488,7 +476,6 @@ async function toggleCalendar(): Promise<void> {
 }
 
 async function openSettingsDialog(): Promise<void> {
-  await ensureSurface("settings");
   applySettings();
   if (!settingsDialog.open) {
     settingsDialog.showModal();

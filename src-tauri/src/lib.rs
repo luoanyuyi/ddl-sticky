@@ -260,7 +260,7 @@ pub fn run() {
             }
             "hide" => {
                 if let Some(window) = app.get_webview_window("main") {
-        let _ = window.hide();
+                    let _ = window.hide();
                 }
             }
             "quit" => app.exit(0),

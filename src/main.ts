@@ -34,7 +34,6 @@ const priorityMeta: Record<Priority, { label: string; rank: number }> = {
 let store: Store = { active: [], history: [] };
 let settings: AppSettings = { fontSize: 14, autoStart: false };
 let editingId: string | null = null;
-let historyVisible = false;
 let calendarBase = new Date();
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
@@ -48,9 +47,6 @@ const noteInput = mustQuery<HTMLTextAreaElement>("#note-input");
 const form = mustQuery<HTMLFormElement>("#task-form");
 const deleteEditButton = mustQuery<HTMLButtonElement>("#delete-edit-button");
 const activeList = mustQuery<HTMLElement>("#active-list");
-const historyList = mustQuery<HTMLElement>("#history-list");
-const historyToggle = mustQuery<HTMLButtonElement>("#history-toggle");
-const historyToggleLabel = mustQuery<HTMLElement>("#history-toggle-label");
 const statusEl = mustQuery<HTMLElement>("#status");
 const tasksView = mustQuery<HTMLElement>("#tasks-view");
 const calendarView = mustQuery<HTMLElement>("#calendar-view");
@@ -72,8 +68,7 @@ function mustQuery<T extends HTMLElement>(selector: string): T {
 }
 
 function todayString(): string {
-  const now = new Date();
-  return toDateInputValue(now);
+  return toDateInputValue(new Date());
 }
 
 function toDateInputValue(date: Date): string {
@@ -96,10 +91,6 @@ function getDayDiff(deadline: string): number {
 }
 
 function formatCountdown(task: Task): string {
-  if (task.done) {
-    return "已完成";
-  }
-
   const diff = getDayDiff(task.deadline);
   if (diff === 0) {
     return "今天";
@@ -149,10 +140,10 @@ function setStatus(message: string, isError = false): void {
   statusEl.classList.toggle("error", isError);
 }
 
-async function saveAndRender(message: string): Promise<void> {
+async function saveStoreAndRender(message: string): Promise<void> {
   try {
     await persistStore();
-    renderTasks();
+    renderAll();
     setStatus(message);
   } catch (error) {
     setStatus(String(error), true);
@@ -160,9 +151,11 @@ async function saveAndRender(message: string): Promise<void> {
 }
 
 function applySettings(): void {
-  document.documentElement.style.setProperty("--app-font-size", `${settings.fontSize}px`);
-  autoStartInput.checked = settings.autoStart;
-  fontSizeInput.value = String(settings.fontSize);
+  const safeFontSize = Math.min(18, Math.max(12, Number(settings.fontSize) || 14));
+  settings.fontSize = safeFontSize;
+  document.documentElement.style.setProperty("--app-font-size", `${safeFontSize}px`);
+  autoStartInput.checked = Boolean(settings.autoStart);
+  fontSizeInput.value = String(safeFontSize);
 }
 
 function resetForm(): void {
@@ -198,7 +191,9 @@ function openEditDialog(id: string): void {
 }
 
 function closeDialog(): void {
-  dialog.close();
+  if (dialog.open) {
+    dialog.close();
+  }
   resetForm();
 }
 
@@ -216,41 +211,23 @@ function switchView(view: "tasks" | "calendar" | "settings"): void {
   }
 }
 
-function renderTasks(): void {
-  const sortedActive = sortActive(store.active);
-  activeList.innerHTML = "";
-  historyList.innerHTML = "";
-  historyList.hidden = !historyVisible;
-  historyToggleLabel.textContent = historyVisible ? "收起" : "展开";
-
-  if (sortedActive.length === 0) {
-    activeList.append(emptyState("没有待办"));
-  } else {
-    for (const task of sortedActive) {
-      activeList.append(renderActiveTask(task));
-    }
-  }
-
-  if (!historyVisible) {
-    return;
-  }
-
-  const history = [...store.history].sort((a, b) => {
-    return (b.completedAt ?? "").localeCompare(a.completedAt ?? "");
-  });
-
-  if (history.length === 0) {
-    historyList.append(emptyState("暂无已完成"));
-  } else {
-    for (const task of history) {
-      historyList.append(renderHistoryTask(task));
-    }
-  }
-}
-
 function renderAll(): void {
   renderTasks();
   renderCalendar();
+}
+
+function renderTasks(): void {
+  const sortedActive = sortActive(store.active);
+  activeList.innerHTML = "";
+
+  if (sortedActive.length === 0) {
+    activeList.append(emptyState("没有待办"));
+    return;
+  }
+
+  for (const task of sortedActive) {
+    activeList.append(renderActiveTask(task));
+  }
 }
 
 function emptyState(text: string): HTMLElement {
@@ -298,37 +275,6 @@ function renderActiveTask(task: Task): HTMLElement {
   return item;
 }
 
-function renderHistoryTask(task: Task): HTMLElement {
-  const item = document.createElement("article");
-  item.className = "task-row history-row";
-
-  const checkbox = document.createElement("button");
-  checkbox.type = "button";
-  checkbox.className = "check-button checked";
-  checkbox.setAttribute("aria-label", `恢复 ${task.title}`);
-  checkbox.addEventListener("click", (event) => {
-    event.stopPropagation();
-    void restoreTask(task.id);
-  });
-
-  const content = document.createElement("button");
-  content.type = "button";
-  content.className = "task-content";
-  content.addEventListener("click", () => openEditDialog(task.id));
-
-  const titleLine = document.createElement("span");
-  titleLine.className = "task-title";
-  titleLine.textContent = task.title;
-
-  const meta = document.createElement("span");
-  meta.className = "task-meta";
-  meta.append(textBadge("已完成", "countdown-pill"), textBadge(task.deadline, "date-pill"));
-
-  content.append(titleLine, meta);
-  item.append(checkbox, content);
-  return item;
-}
-
 function textBadge(text: string, className: string): HTMLElement {
   const element = document.createElement("span");
   element.className = `pill ${className}`;
@@ -339,23 +285,19 @@ function textBadge(text: string, className: string): HTMLElement {
 function renderCalendar(): void {
   const year = calendarBase.getFullYear();
   const month = calendarBase.getMonth();
-  const monthLabel = new Intl.DateTimeFormat("zh-CN", {
+  calendarTitle.textContent = new Intl.DateTimeFormat("zh-CN", {
     year: "numeric",
     month: "long",
   }).format(calendarBase);
-  calendarTitle.textContent = monthLabel;
   calendarGrid.innerHTML = "";
 
   const firstDay = new Date(year, month, 1);
   const offset = (firstDay.getDay() + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const currentMap = new Map<string, number>();
+  const taskCountByDate = new Map<string, number>();
 
-  for (const task of store.active) {
-    currentMap.set(task.deadline, (currentMap.get(task.deadline) ?? 0) + 1);
-  }
-  for (const task of store.history) {
-    currentMap.set(task.deadline, (currentMap.get(task.deadline) ?? 0) + 1);
+  for (const task of [...store.active, ...store.history]) {
+    taskCountByDate.set(task.deadline, (taskCountByDate.get(task.deadline) ?? 0) + 1);
   }
 
   for (let i = 0; i < offset; i += 1) {
@@ -365,14 +307,15 @@ function renderCalendar(): void {
   for (let day = 1; day <= daysInMonth; day += 1) {
     const date = new Date(year, month, day);
     const key = toDateInputValue(date);
+    const count = taskCountByDate.get(key);
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className = "day-cell";
-    cell.innerHTML = `<span>${day}</span><small>${currentMap.get(key) ?? ""}</small>`;
+    cell.innerHTML = `<span>${day}</span><small>${count ?? ""}</small>`;
     if (key === todayString()) {
       cell.classList.add("today");
     }
-    if (currentMap.has(key)) {
+    if (count) {
       cell.classList.add("has-task");
     }
     calendarGrid.append(cell);
@@ -412,7 +355,7 @@ form.addEventListener("submit", (event) => {
     task.priority = priority;
     task.note = note;
     task.updatedAt = now;
-    void saveAndRender("已更新");
+    void saveStoreAndRender("已更新");
   } else {
     store.active.push({
       id: createId(),
@@ -425,7 +368,7 @@ form.addEventListener("submit", (event) => {
       updatedAt: now,
       completedAt: null,
     });
-    void saveAndRender("已添加");
+    void saveStoreAndRender("已添加");
   }
 
   closeDialog();
@@ -442,15 +385,12 @@ deleteEditButton.addEventListener("click", () => {
   closeDialog();
 });
 
-historyToggle.addEventListener("click", () => {
-  historyVisible = !historyVisible;
-  renderTasks();
-});
-
 tabButtons.forEach((button) => {
   button.addEventListener("click", () => {
-    const view = button.dataset.view as "tasks" | "calendar" | "settings";
-    switchView(view);
+    const view = button.dataset.view;
+    if (view === "tasks" || view === "calendar" || view === "settings") {
+      switchView(view);
+    }
   });
 });
 
@@ -471,7 +411,7 @@ autoStartInput.addEventListener("change", () => {
 
 fontSizeInput.addEventListener("input", () => {
   settings.fontSize = Number(fontSizeInput.value);
-  document.documentElement.style.setProperty("--app-font-size", `${settings.fontSize}px`);
+  applySettings();
 });
 
 fontSizeInput.addEventListener("change", () => {
@@ -479,8 +419,8 @@ fontSizeInput.addEventListener("change", () => {
 });
 
 async function completeTask(id: string, row: HTMLElement): Promise<void> {
-  row.classList.add("finishing");
-  await animateOut(row);
+  row.classList.add("finishing", "task-completing");
+  await wait(260);
 
   const index = store.active.findIndex((task) => task.id === id);
   if (index === -1) {
@@ -493,42 +433,23 @@ async function completeTask(id: string, row: HTMLElement): Promise<void> {
   task.updatedAt = now;
   task.completedAt = now;
   store.history.unshift(task);
-  await saveAndRender("已完成");
-}
-
-async function restoreTask(id: string): Promise<void> {
-  const index = store.history.findIndex((task) => task.id === id);
-  if (index === -1) {
-    return;
-  }
-  const [task] = store.history.splice(index, 1);
-  task.done = false;
-  task.completedAt = null;
-  task.updatedAt = new Date().toISOString();
-  store.active.push(task);
-  await saveAndRender("已恢复");
+  await saveStoreAndRender("已完成");
 }
 
 async function deleteActiveTask(id: string): Promise<void> {
   store.active = store.active.filter((task) => task.id !== id);
-  await saveAndRender("已删除");
+  await saveStoreAndRender("已删除");
 }
 
-function animateOut(row: HTMLElement): Promise<void> {
-  row.classList.add("task-completing");
-  return new Promise((resolve) => {
-    window.setTimeout(() => {
-      row.classList.remove("task-completing");
-      resolve();
-    }, 260);
-  });
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 async function snapIfNeeded(): Promise<void> {
   try {
     await invoke("snap_to_edge");
   } catch {
-    // ignore snapping errors for now
+    // Edge snapping is best-effort.
   }
 }
 

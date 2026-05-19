@@ -189,11 +189,6 @@ button {
   color: #34c759;
 }
 
-.history-row .task-title {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-
 .task-completing {
   animation: complete-row 260ms ease forwards;
 }
@@ -279,24 +274,6 @@ button {
   padding: 64px 12px;
   color: var(--muted);
   text-align: center;
-}
-
-.history-toggle {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  border-radius: 9px;
-  padding: 7px 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.history-list {
-  max-height: 170px;
-  overflow: auto;
 }
 
 .calendar-head {

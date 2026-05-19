@@ -17,9 +17,9 @@
 
       <section class="view" id="calendar-view" aria-label="日历">
         <div class="calendar-head">
-          <button class="plain-button" id="prev-month-button" type="button">‹</button>
+          <button class="plain-button" id="prev-month-button" type="button" aria-label="上个月">‹</button>
           <strong id="calendar-title"></strong>
-          <button class="plain-button" id="next-month-button" type="button">›</button>
+          <button class="plain-button" id="next-month-button" type="button" aria-label="下个月">›</button>
         </div>
         <div class="weekday-row">
           <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
@@ -48,7 +48,7 @@
     </main>
 
     <dialog class="task-dialog" id="task-dialog">
-      <form class="task-form" id="task-form" method="dialog">
+      <form class="task-form" id="task-form">
         <div class="dialog-head">
           <strong id="dialog-title">添加</strong>
           <button class="close-button" id="close-dialog-button" type="button" aria-label="关闭">×</button>

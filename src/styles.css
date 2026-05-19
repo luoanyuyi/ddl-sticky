@@ -517,6 +517,7 @@ button {
 }
 
 .day-cell {
+  position: relative;
   display: grid;
   min-height: 32px;
   place-items: center;
@@ -524,12 +525,6 @@ button {
   background: transparent;
   color: var(--text);
   cursor: pointer;
-}
-
-.day-cell small {
-  min-height: 10px;
-  font-size: 10px;
-  line-height: 1;
 }
 
 .day-cell.today {
@@ -544,22 +539,40 @@ button {
   font-weight: 700;
 }
 
-.day-cell.priority-urgent small,
+.day-cell.has-task::after {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  content: "";
+}
+
+.day-cell.tone-urgent::after {
+  background: var(--urgent);
+}
+
+.day-cell.tone-watch::after {
+  background: var(--watch);
+}
+
+.day-cell.tone-calm::after {
+  background: var(--calm);
+}
+
 .selected-task.priority-urgent small {
   color: var(--urgent);
 }
 
-.day-cell.priority-high small,
 .selected-task.priority-high small {
   color: var(--watch);
 }
 
-.day-cell.priority-medium small,
 .selected-task.priority-medium small {
   color: var(--accent);
 }
 
-.day-cell.priority-low small,
 .selected-task.priority-low small {
   color: var(--calm);
 }

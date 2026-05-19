@@ -29,18 +29,18 @@ type AppSettings = {
 
 type Surface = "task" | "calendar" | "settings";
 
-const priorityMeta: Record<Priority, { label: string; shortLabel: string; rank: number }> = {
-  urgent: { label: "紧急", shortLabel: "急", rank: 0 },
-  high: { label: "高", shortLabel: "高", rank: 1 },
-  medium: { label: "中", shortLabel: "中", rank: 2 },
-  low: { label: "低", shortLabel: "低", rank: 3 },
+const priorityMeta: Record<Priority, { label: string; rank: number }> = {
+  urgent: { label: "紧急", rank: 0 },
+  high: { label: "高", rank: 1 },
+  medium: { label: "中", rank: 2 },
+  low: { label: "低", rank: 3 },
 };
 
 let store: Store = { active: [], history: [] };
 let settings: AppSettings = { fontSize: 14, autoStart: false };
 let editingId: string | null = null;
 let calendarBase = new Date();
-let selectedCalendarDate = todayString();
+let selectedCalendarDate: string | null = null;
 let dailyRefreshTimer: number | null = null;
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
@@ -378,6 +378,7 @@ function priorityBadge(priority: Priority): HTMLElement {
 function renderCalendar(): void {
   const year = calendarBase.getFullYear();
   const month = calendarBase.getMonth();
+  const today = todayString();
   calendarTitle.textContent = new Intl.DateTimeFormat("zh-CN", {
     year: "numeric",
     month: "long",
@@ -387,23 +388,17 @@ function renderCalendar(): void {
   const firstDay = new Date(year, month, 1);
   const offset = (firstDay.getDay() + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const highestPriorityByDate = new Map<string, Priority>();
+  const calendarToneByDate = getCalendarToneByDate();
 
-  for (const task of store.active) {
-    const current = highestPriorityByDate.get(task.deadline);
-    if (!current || priorityMeta[task.priority].rank < priorityMeta[current].rank) {
-      highestPriorityByDate.set(task.deadline, task.priority);
-    }
-  }
-
+  const fragment = document.createDocumentFragment();
   for (let i = 0; i < offset; i += 1) {
-    calendarGrid.append(blankDay());
+    fragment.append(blankDay());
   }
 
   for (let day = 1; day <= daysInMonth; day += 1) {
     const date = new Date(year, month, day);
     const key = toDateInputValue(date);
-    const priority = highestPriorityByDate.get(key);
+    const tone = calendarToneByDate.get(key);
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className = "day-cell";
@@ -413,22 +408,21 @@ function renderCalendar(): void {
     label.textContent = String(day);
     cell.append(label);
 
-    if (key === todayString()) {
+    if (key === today) {
       cell.classList.add("today");
     }
     if (key === selectedCalendarDate) {
       cell.classList.add("selected");
     }
-    if (priority) {
-      cell.classList.add("has-task", `priority-${priority}`);
-      cell.setAttribute("aria-label", `${key}，${priorityMeta[priority].label}`);
-      const mark = document.createElement("small");
-      mark.textContent = priorityMeta[priority].shortLabel;
-      cell.append(mark);
+    if (tone) {
+      cell.classList.add("has-task", `tone-${tone}`);
+      cell.setAttribute("aria-label", `${key}，有待办`);
     }
 
-    calendarGrid.append(cell);
+    fragment.append(cell);
   }
+
+  calendarGrid.append(fragment);
 }
 
 function blankDay(): HTMLElement {
@@ -444,6 +438,12 @@ function selectCalendarDate(date: string): void {
 }
 
 function renderSelectedDate(): void {
+  if (!selectedCalendarDate) {
+    selectedDateTitle.textContent = "选择日期查看待办";
+    selectedDateList.innerHTML = "";
+    return;
+  }
+
   selectedDateTitle.textContent = new Intl.DateTimeFormat("zh-CN", {
     month: "long",
     day: "numeric",
@@ -477,8 +477,8 @@ function renderSelectedDate(): void {
 async function toggleCalendar(): Promise<void> {
   if (calendarView.hidden) {
     await ensureSurface("calendar");
-    selectedCalendarDate = todayString();
-    calendarBase = parseDate(selectedCalendarDate);
+    selectedCalendarDate = null;
+    calendarBase = new Date();
     calendarView.hidden = false;
     renderCalendar();
     renderSelectedDate();
@@ -582,13 +582,38 @@ function bindMainEvents(): void {
   void listen("open-settings", () => void openSettingsDialog());
   prevMonthButton.addEventListener("click", () => {
     calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() - 1, 1);
+    selectedCalendarDate = null;
     renderCalendar();
+    renderSelectedDate();
   });
 
   nextMonthButton.addEventListener("click", () => {
     calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() + 1, 1);
+    selectedCalendarDate = null;
     renderCalendar();
+    renderSelectedDate();
   });
+}
+
+function getCalendarToneByDate(): Map<string, BatteryTone> {
+  const scoreByDate = new Map<string, number>();
+  const toneByDate = new Map<string, BatteryTone>();
+  for (const task of store.active) {
+    if (!isValidDateInput(task.deadline)) {
+      continue;
+    }
+    const score = getTaskScore(task);
+    const currentScore = scoreByDate.get(task.deadline);
+    if (currentScore === undefined || score > currentScore) {
+      scoreByDate.set(task.deadline, score);
+      toneByDate.set(task.deadline, getDisplayState(task).tone);
+    }
+  }
+  return toneByDate;
+}
+
+function isValidDateInput(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && toDateInputValue(parseDate(value)) === value;
 }
 
 async function completeTask(id: string, row: HTMLElement): Promise<void> {

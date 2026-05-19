@@ -11,7 +11,7 @@ use std::{
 };
 use tauri::{
     menu::MenuBuilder, tray::TrayIconBuilder, Emitter, Manager, PhysicalPosition, PhysicalSize,
-    WebviewWindow, Window, WindowEvent,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
 };
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_ALREADY_EXISTS, RECT},
@@ -30,6 +30,7 @@ const WINDOW_FILE: &str = "window.json";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_RUN_NAME: &str = "DDL Sticky";
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\LayYDdlStickySingleInstance";
+const CALENDAR_WINDOW_LABEL: &str = "calendar";
 
 static INSTANCE_MUTEX: OnceLock<usize> = OnceLock::new();
 
@@ -311,11 +312,49 @@ fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 fn ensure_surface_size(window: tauri::WebviewWindow, surface: String) -> Result<(), String> {
     let (min_width, min_height) = match surface.as_str() {
-        "calendar" => (390, 520),
         "settings" => (330, 220),
         _ => (340, 250),
     };
     fit_window_to_work_area(&window, min_width, min_height)
+}
+
+#[tauri::command]
+fn open_calendar_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(CALENDAR_WINDOW_LABEL) {
+        window.show().map_err(|err| format!("Cannot show calendar: {err}"))?;
+        window.center().map_err(|err| format!("Cannot center calendar: {err}"))?;
+        window
+            .set_focus()
+            .map_err(|err| format!("Cannot focus calendar: {err}"))?;
+        return Ok(());
+    }
+
+    WebviewWindowBuilder::new(
+        &app,
+        CALENDAR_WINDOW_LABEL,
+        WebviewUrl::App("index.html".into()),
+    )
+    .title("日历")
+    .inner_size(420.0, 560.0)
+    .min_inner_size(360.0, 460.0)
+    .resizable(true)
+    .decorations(false)
+    .center()
+    .prevent_overflow()
+    .build()
+    .map_err(|err| format!("Cannot open calendar: {err}"))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+fn close_calendar_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() == CALENDAR_WINDOW_LABEL {
+        window
+            .destroy()
+            .map_err(|err| format!("Cannot close calendar: {err}"))?;
+    }
+    Ok(())
 }
 
 fn fit_window_to_work_area(
@@ -647,6 +686,10 @@ pub fn run() {
         })
         .on_window_event(move |window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
+                if window.label() == CALENDAR_WINDOW_LABEL {
+                    return;
+                }
+
                 api.prevent_close();
                 if let Some(webview_window) = window.app_handle().get_webview_window("main") {
                     let _ = save_window_layout(window.app_handle(), &webview_window);
@@ -654,6 +697,10 @@ pub fn run() {
                 let _ = window.hide();
             }
             WindowEvent::Moved(_) => {
+                if window.label() == CALENDAR_WINDOW_LABEL {
+                    return;
+                }
+
                 let current = move_generation.fetch_add(1, Ordering::Relaxed) + 1;
                 let generation = Arc::clone(&move_generation);
                 let window = window.clone();
@@ -677,7 +724,9 @@ pub fn run() {
             minimize_window,
             toggle_maximize,
             start_window_drag,
-            ensure_surface_size
+            ensure_surface_size,
+            open_calendar_window,
+            close_calendar_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

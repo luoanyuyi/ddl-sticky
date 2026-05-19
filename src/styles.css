@@ -73,11 +73,12 @@ button {
   align-items: center;
   justify-content: space-between;
   min-height: 18px;
+  gap: 6px;
 }
 
 .drag-zone {
   position: absolute;
-  inset: -8px 64px -4px 64px;
+  inset: -8px 70px -4px 52px;
   cursor: move;
 }
 
@@ -85,6 +86,7 @@ button {
   position: relative;
   z-index: 1;
   display: flex;
+  flex: 0 0 auto;
   gap: 4px;
   opacity: 0;
   transform: translateY(-2px);
@@ -294,7 +296,7 @@ button {
 
 .priority-label {
   margin-left: 6px;
-  font-size: 0.92em;
+  font-size: 1em;
   font-weight: 700;
 }
 
@@ -361,11 +363,13 @@ button {
   position: relative;
   z-index: 1;
   display: flex;
+  flex: 0 0 auto;
   gap: 4px;
 }
 
 .add-button,
 .calendar-button {
+  flex: 0 0 20px;
   width: 20px;
   height: 20px;
   cursor: pointer;
@@ -384,6 +388,21 @@ button {
   place-items: center;
   border-radius: 8px;
   background: rgba(118, 118, 128, 0.1);
+  opacity: 0;
+  transform: translateY(-2px) scale(0.96);
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease,
+    background 140ms ease;
+}
+
+.shell:hover .calendar-button,
+.quick-actions:focus-within .calendar-button,
+.calendar-button:focus-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
 }
 
 .calendar-button span {

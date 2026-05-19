@@ -170,8 +170,9 @@ fn clamp_layout_to_monitor(
         return (x, y);
     };
 
-    let monitor_position = monitor.position();
-    let monitor_size = monitor.size();
+    let work_area = monitor.work_area();
+    let monitor_position = &work_area.position;
+    let monitor_size = &work_area.size;
     let max_x = monitor_position.x + monitor_size.width as i32 - width as i32;
     let max_y = monitor_position.y + monitor_size.height as i32 - height as i32;
     let safe_max_x = max_x.max(monitor_position.x);
@@ -189,8 +190,9 @@ fn center_window_on_monitor(window: &WebviewWindow) -> Result<(), String> {
         .map_err(|err| format!("Cannot get current monitor: {err}"))?
         .or_else(|| window.primary_monitor().ok().flatten())
         .ok_or("Cannot find monitor")?;
-    let monitor_position = monitor.position();
-    let monitor_size = monitor.size();
+    let work_area = monitor.work_area();
+    let monitor_position = &work_area.position;
+    let monitor_size = &work_area.size;
     let size = window
         .outer_size()
         .map_err(|err| format!("Cannot get window size: {err}"))?;
@@ -306,6 +308,56 @@ fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
         .map_err(|err| format!("Cannot start window drag: {err}"))
 }
 
+#[tauri::command]
+fn ensure_surface_size(window: tauri::WebviewWindow, surface: String) -> Result<(), String> {
+    let (min_width, min_height) = match surface.as_str() {
+        "calendar" => (390, 520),
+        "settings" => (330, 220),
+        _ => (340, 250),
+    };
+    fit_window_to_work_area(&window, min_width, min_height)
+}
+
+fn fit_window_to_work_area(
+    window: &tauri::WebviewWindow,
+    min_width: u32,
+    min_height: u32,
+) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|err| format!("Cannot get current monitor: {err}"))?
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .ok_or("Cannot find monitor")?;
+    let work_area = monitor.work_area();
+    let current_size = window
+        .outer_size()
+        .map_err(|err| format!("Cannot get window size: {err}"))?;
+    let target_width = current_size.width.max(min_width).min(work_area.size.width);
+    let target_height = current_size.height.max(min_height).min(work_area.size.height);
+
+    if target_width != current_size.width || target_height != current_size.height {
+        window
+            .set_size(PhysicalSize::new(target_width, target_height))
+            .map_err(|err| format!("Cannot resize window: {err}"))?;
+    }
+
+    let position = window
+        .outer_position()
+        .map_err(|err| format!("Cannot get window position: {err}"))?;
+    let max_x = work_area.position.x + work_area.size.width as i32 - target_width as i32;
+    let max_y = work_area.position.y + work_area.size.height as i32 - target_height as i32;
+    let x = position.x.clamp(work_area.position.x, max_x.max(work_area.position.x));
+    let y = position.y.clamp(work_area.position.y, max_y.max(work_area.position.y));
+
+    if x != position.x || y != position.y {
+        window
+            .set_position(PhysicalPosition::new(x, y))
+            .map_err(|err| format!("Cannot keep window in work area: {err}"))?;
+    }
+
+    Ok(())
+}
+
 fn snap_webview_window_to_horizontal_edge(window: &tauri::WebviewWindow) -> Result<(), String> {
     if snap_webview_window_to_native_edge(window)? {
         return Ok(());
@@ -363,8 +415,9 @@ fn snapped_x(
     position: PhysicalPosition<i32>,
     size: tauri::PhysicalSize<u32>,
 ) -> Option<i32> {
-    let monitor_position = monitor.position();
-    let monitor_size = monitor.size();
+    let work_area = monitor.work_area();
+    let monitor_position = &work_area.position;
+    let monitor_size = &work_area.size;
     let threshold = 36;
 
     let left = monitor_position.x;
@@ -453,8 +506,8 @@ fn native_snapped_x(hwnd: windows_sys::Win32::Foundation::HWND) -> Result<Option
         return Ok(None);
     }
 
-    let monitor_left = monitor_info.rcMonitor.left;
-    let monitor_right = monitor_info.rcMonitor.right;
+    let monitor_left = monitor_info.rcWork.left;
+    let monitor_right = monitor_info.rcWork.right;
 
     if (frame_rect.left - monitor_left).abs() <= threshold {
         return Ok(Some(window_rect.left + monitor_left - frame_rect.left));
@@ -623,7 +676,8 @@ pub fn run() {
             hide_window,
             minimize_window,
             toggle_maximize,
-            start_window_drag
+            start_window_drag,
+            ensure_surface_size
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

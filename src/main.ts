@@ -42,6 +42,7 @@ let selectedCalendarDate = todayString();
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
 const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
+const dragZone = mustQuery<HTMLElement>("#drag-zone");
 const hideWindowButton = mustQuery<HTMLButtonElement>("#hide-window-button");
 const maximizeWindowButton = mustQuery<HTMLButtonElement>("#maximize-window-button");
 const closeWindowButton = mustQuery<HTMLButtonElement>("#close-window-button");
@@ -51,7 +52,6 @@ const closeDialogButton = mustQuery<HTMLButtonElement>("#close-dialog-button");
 const titleInput = mustQuery<HTMLInputElement>("#title-input");
 const deadlineInput = mustQuery<HTMLInputElement>("#deadline-input");
 const priorityInput = mustQuery<HTMLSelectElement>("#priority-input");
-const noteInput = mustQuery<HTMLTextAreaElement>("#note-input");
 const form = mustQuery<HTMLFormElement>("#task-form");
 const deleteEditButton = mustQuery<HTMLButtonElement>("#delete-edit-button");
 const activeList = mustQuery<HTMLElement>("#active-list");
@@ -234,7 +234,6 @@ function openEditDialog(id: string): void {
   titleInput.value = task.title;
   deadlineInput.value = task.deadline;
   priorityInput.value = task.priority;
-  noteInput.value = task.note;
   deleteEditButton.hidden = false;
   dialog.showModal();
   titleInput.focus();
@@ -444,7 +443,6 @@ form.addEventListener("submit", (event) => {
   const title = titleInput.value.trim();
   const deadline = deadlineInput.value;
   const priority = priorityInput.value as Priority;
-  const note = noteInput.value.trim();
 
   if (!title || !deadline) {
     setStatus("请填写任务名和日期", true);
@@ -463,7 +461,7 @@ form.addEventListener("submit", (event) => {
     task.title = title;
     task.deadline = deadline;
     task.priority = priority;
-    task.note = note;
+    task.note = "";
     task.updatedAt = now;
     void saveStoreAndRender("已更新");
   } else {
@@ -472,7 +470,7 @@ form.addEventListener("submit", (event) => {
       title,
       deadline,
       priority,
-      note,
+      note: "",
       done: false,
       createdAt: now,
       updatedAt: now,
@@ -486,6 +484,11 @@ form.addEventListener("submit", (event) => {
 
 addButton.addEventListener("click", openCreateDialog);
 calendarButton.addEventListener("click", toggleCalendar);
+dragZone.addEventListener("pointerdown", (event) => {
+  if (event.button === 0) {
+    void invoke("start_window_drag");
+  }
+});
 closeCalendarButton.addEventListener("click", () => {
   calendarView.hidden = true;
 });

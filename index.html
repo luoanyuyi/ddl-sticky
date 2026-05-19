@@ -9,7 +9,7 @@
   <body>
     <main class="shell">
       <div class="window-chrome">
-        <div class="drag-zone" data-tauri-drag-region></div>
+        <div id="drag-zone" class="drag-zone" aria-label="拖动窗口"></div>
         <div class="window-controls" aria-label="窗口控制">
           <button id="hide-window-button" type="button" aria-label="隐藏">－</button>
           <button id="maximize-window-button" type="button" aria-label="放大或还原">□</button>
@@ -72,7 +72,6 @@
             <option value="low">低</option>
           </select>
         </div>
-        <textarea id="note-input" name="note" placeholder="备注，可不填"></textarea>
         <div class="form-actions">
           <button id="delete-edit-button" class="delete-button" type="button" hidden>删除</button>
           <button class="save-button" type="submit">保存</button>

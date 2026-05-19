@@ -10,8 +10,8 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    menu::MenuBuilder, tray::TrayIconBuilder, Emitter, Manager, PhysicalPosition, Window,
-    WindowEvent,
+    menu::MenuBuilder, tray::TrayIconBuilder, Emitter, Manager, PhysicalPosition, PhysicalSize,
+    WebviewWindow, Window, WindowEvent,
 };
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_ALREADY_EXISTS},
@@ -21,6 +21,7 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const STORE_FILE: &str = "tasks.json";
 const SETTINGS_FILE: &str = "settings.json";
+const WINDOW_FILE: &str = "window.json";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_RUN_NAME: &str = "DDL Sticky";
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\LayYDdlStickySingleInstance";
@@ -64,6 +65,15 @@ struct AppSettings {
     auto_start: bool,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct WindowLayout {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
@@ -80,6 +90,62 @@ fn data_path(app: &tauri::AppHandle, file_name: &str) -> Result<PathBuf, String>
         .map_err(|err| format!("Cannot resolve app data directory: {err}"))?;
     fs::create_dir_all(&dir).map_err(|err| format!("Cannot create app data directory: {err}"))?;
     Ok(dir.join(file_name))
+}
+
+fn load_window_layout(app: &tauri::AppHandle) -> Result<Option<WindowLayout>, String> {
+    let path = data_path(app, WINDOW_FILE)?;
+    if !path.exists() {
+        return Ok(None);
+    }
+
+    let content =
+        fs::read_to_string(&path).map_err(|err| format!("Cannot read window layout: {err}"))?;
+    if content.trim().is_empty() {
+        return Ok(None);
+    }
+
+    serde_json::from_str(&content)
+        .map(Some)
+        .map_err(|err| format!("Cannot parse window layout: {err}"))
+}
+
+fn save_window_layout(app: &tauri::AppHandle, window: &WebviewWindow) -> Result<(), String> {
+    if window
+        .is_maximized()
+        .map_err(|err| format!("Cannot read maximize state: {err}"))?
+    {
+        return Ok(());
+    }
+
+    let position = window
+        .outer_position()
+        .map_err(|err| format!("Cannot get window position: {err}"))?;
+    let size = window
+        .outer_size()
+        .map_err(|err| format!("Cannot get window size: {err}"))?;
+    let layout = WindowLayout {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    };
+    let path = data_path(app, WINDOW_FILE)?;
+    let tmp_path = path.with_extension("json.tmp");
+    let content = serde_json::to_string_pretty(&layout)
+        .map_err(|err| format!("Cannot serialize window layout: {err}"))?;
+
+    fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp window file: {err}"))?;
+    fs::rename(&tmp_path, &path).map_err(|err| format!("Cannot save window layout: {err}"))?;
+    Ok(())
+}
+
+fn restore_window_layout(app: &tauri::AppHandle, window: &WebviewWindow) {
+    if let Ok(Some(layout)) = load_window_layout(app) {
+        let width = layout.width.clamp(150, 2400);
+        let height = layout.height.clamp(90, 1600);
+        let _ = window.set_size(PhysicalSize::new(width, height));
+        let _ = window.set_position(PhysicalPosition::new(layout.x, layout.y));
+    }
 }
 
 #[tauri::command]
@@ -150,6 +216,8 @@ fn snap_to_edge(window: tauri::WebviewWindow) -> Result<(), String> {
 
 #[tauri::command]
 fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    save_window_layout(&app, &window)?;
     window.hide().map_err(|err| format!("Cannot hide window: {err}"))
 }
 
@@ -174,6 +242,13 @@ fn toggle_maximize(window: tauri::WebviewWindow) -> Result<(), String> {
             .maximize()
             .map_err(|err| format!("Cannot maximize window: {err}"))
     }
+}
+
+#[tauri::command]
+fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .start_dragging()
+        .map_err(|err| format!("Cannot start window drag: {err}"))
 }
 
 fn snap_webview_window(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -337,6 +412,9 @@ pub fn run() {
             }
 
             tray.build(app)?;
+            if let Some(window) = app.get_webview_window("main") {
+                restore_window_layout(app.handle(), &window);
+            }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -355,15 +433,24 @@ pub fn run() {
             }
             "hide" => {
                 if let Some(window) = app.get_webview_window("main") {
+                    let _ = save_window_layout(app, &window);
                     let _ = window.hide();
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = save_window_layout(app, &window);
+                }
+                app.exit(0);
+            }
             _ => {}
         })
         .on_window_event(move |window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
+                if let Some(webview_window) = window.app_handle().get_webview_window("main") {
+                    let _ = save_window_layout(window.app_handle(), &webview_window);
+                }
                 let _ = window.hide();
             }
             WindowEvent::Moved(_) => {
@@ -388,7 +475,8 @@ pub fn run() {
             snap_to_edge,
             hide_window,
             minimize_window,
-            toggle_maximize
+            toggle_maximize,
+            start_window_drag
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

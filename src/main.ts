@@ -49,6 +49,7 @@ let calendarBase = new Date();
 let selectedCalendarDate: string | null = null;
 let dailyRefreshTimer: number | null = null;
 let layoutLocked = false;
+let scrollHideTimer: number | null = null;
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
 const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
@@ -542,9 +543,9 @@ function bindMainEvents(): void {
 
   addButton.addEventListener("click", () => void openCreateDialog());
   calendarButton.addEventListener("click", () => void toggleCalendar());
-  lockLayoutButton.addEventListener("click", toggleLayoutLock);
+  lockLayoutButton.addEventListener("click", () => void toggleLayoutLock());
   dragZone.addEventListener("pointerdown", (event) => {
-    if (event.button === 0) {
+    if (event.button === 0 && !layoutLocked) {
       void invoke("start_window_drag");
     }
   });
@@ -555,7 +556,11 @@ function bindMainEvents(): void {
   dialog.addEventListener("close", resetForm);
   closeSettingsButton.addEventListener("click", () => settingsDialog.close());
   hideWindowButton.addEventListener("click", () => void invoke("minimize_window"));
-  maximizeWindowButton.addEventListener("click", () => void invoke("toggle_maximize"));
+  maximizeWindowButton.addEventListener("click", () => {
+    if (!layoutLocked) {
+      void invoke("toggle_maximize");
+    }
+  });
   closeWindowButton.addEventListener("click", () => void invoke("hide_window"));
 
   deleteEditButton.addEventListener("click", () => {
@@ -676,11 +681,38 @@ function bindResizeEvents(): void {
   window.addEventListener("resize", updateTaskOverflowState);
 }
 
-function toggleLayoutLock(): void {
-  layoutLocked = !layoutLocked;
-  lockLayoutButton.classList.toggle("is-locked", layoutLocked);
-  lockLayoutButton.setAttribute("aria-pressed", String(layoutLocked));
-  lockLayoutButton.setAttribute("aria-label", layoutLocked ? "解锁窗口位置" : "锁定窗口位置");
+function bindTaskScrollEvents(): void {
+  tasksView.addEventListener(
+    "scroll",
+    () => {
+      tasksView.classList.add("is-scrolling");
+      if (scrollHideTimer !== null) {
+        window.clearTimeout(scrollHideTimer);
+      }
+      scrollHideTimer = window.setTimeout(() => {
+        tasksView.classList.remove("is-scrolling");
+        scrollHideTimer = null;
+      }, 700);
+    },
+    { passive: true },
+  );
+}
+
+async function toggleLayoutLock(): Promise<void> {
+  const nextLocked = !layoutLocked;
+  try {
+    await invoke("set_layout_locked", { locked: nextLocked });
+    setLayoutLocked(nextLocked);
+  } catch (error) {
+    setStatus(String(error), true);
+  }
+}
+
+function setLayoutLocked(locked: boolean): void {
+  layoutLocked = locked;
+  lockLayoutButton.classList.toggle("is-locked", locked);
+  lockLayoutButton.setAttribute("aria-pressed", String(locked));
+  lockLayoutButton.setAttribute("aria-label", locked ? "解锁窗口位置和大小" : "锁定窗口位置和大小");
 }
 
 function updateTaskOverflowState(): void {
@@ -691,4 +723,5 @@ resetForm();
 bindMainEvents();
 bindKeyboardEvents();
 bindResizeEvents();
+bindTaskScrollEvents();
 void loadData();

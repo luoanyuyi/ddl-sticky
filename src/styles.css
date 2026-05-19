@@ -168,11 +168,35 @@ button {
 
 #tasks-view {
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  scrollbar-width: none;
 }
 
 #tasks-view.has-overflow {
   padding-right: 2px;
+}
+
+#tasks-view.is-scrolling {
+  scrollbar-color: rgba(60, 60, 67, 0.18) transparent;
+  scrollbar-width: thin;
+}
+
+#tasks-view::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+#tasks-view.is-scrolling::-webkit-scrollbar {
+  width: 5px;
+}
+
+#tasks-view::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#tasks-view::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.16);
 }
 
 .task-list {
@@ -447,26 +471,15 @@ button {
   color: var(--muted);
 }
 
-.lock-button span {
-  position: relative;
-  width: 13px;
-  height: 9px;
-  border: 1.4px solid currentColor;
-  border-radius: 3px;
-}
-
-.lock-button span::before {
-  position: absolute;
-  top: -7px;
-  left: 6px;
-  width: 7px;
-  height: 7px;
-  border: 1.4px solid currentColor;
-  border-bottom: 0;
-  border-radius: 6px 6px 0 0;
-  content: "";
-  transform: rotate(18deg);
-  transform-origin: left bottom;
+.lock-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
 }
 
 .lock-button.is-locked {
@@ -474,9 +487,13 @@ button {
   color: var(--accent);
 }
 
-.lock-button.is-locked span::before {
-  left: 2px;
-  transform: none;
+.lock-icon-closed,
+.lock-button.is-locked .lock-icon-open {
+  display: none;
+}
+
+.lock-button.is-locked .lock-icon-closed {
+  display: block;
 }
 
 .add-button:hover,

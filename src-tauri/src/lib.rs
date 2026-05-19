@@ -308,6 +308,13 @@ fn toggle_maximize(window: tauri::WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_layout_locked(window: tauri::WebviewWindow, locked: bool) -> Result<(), String> {
+    window
+        .set_resizable(!locked)
+        .map_err(|err| format!("Cannot update window lock: {err}"))
+}
+
+#[tauri::command]
 fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .start_dragging()
@@ -692,6 +699,7 @@ pub fn run() {
             hide_window,
             minimize_window,
             toggle_maximize,
+            set_layout_locked,
             start_window_drag,
             ensure_surface_size
         ])

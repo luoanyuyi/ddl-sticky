@@ -5,6 +5,12 @@ import "./styles.css";
 type Priority = "low" | "medium" | "high" | "urgent";
 type BatteryTone = "calm" | "watch" | "urgent";
 
+type UrgencyState = {
+  score: number;
+  tone: BatteryTone;
+  batteryPercent: number;
+};
+
 type Task = {
   id: string;
   title: string;
@@ -57,6 +63,7 @@ const deadlineInput = mustQuery<HTMLInputElement>("#deadline-input");
 const priorityInput = mustQuery<HTMLSelectElement>("#priority-input");
 const form = mustQuery<HTMLFormElement>("#task-form");
 const deleteEditButton = mustQuery<HTMLButtonElement>("#delete-edit-button");
+const tasksView = mustQuery<HTMLElement>("#tasks-view");
 const activeList = mustQuery<HTMLElement>("#active-list");
 const statusEl = mustQuery<HTMLElement>("#status");
 const calendarView = mustQuery<HTMLElement>("#calendar-view");
@@ -127,7 +134,7 @@ function formatDaysText(deadline: string): { prefix: string; number: string; suf
   return { prefix: "剩", number: String(diff), suffix: "天" };
 }
 
-function getTaskScore(task: Task): number {
+function getUrgencyState(task: Task): UrgencyState {
   const daysLeft = getDayDiff(task.deadline);
   const priorityScore: Record<Priority, number> = {
     urgent: 100,
@@ -144,42 +151,29 @@ function getTaskScore(task: Task): number {
     daysLeft <= 14 ? 34 :
     daysLeft <= 30 ? 18 :
     6;
-
-  return Math.round(timeScore * 0.62 + priorityScore[task.priority] * 0.38);
-}
-
-function getDisplayState(task: Task): { percent: number; tone: BatteryTone } {
   const created = task.createdAt ? new Date(task.createdAt) : new Date();
   const createdDay = new Date(created.getFullYear(), created.getMonth(), created.getDate());
   const deadline = parseDate(task.deadline);
   const total = Math.max(1, deadline.getTime() - createdDay.getTime());
   const remaining = deadline.getTime() - startOfToday().getTime();
   const timePercent = Math.max(0, Math.min(100, Math.round((remaining / total) * 100)));
-  const score = getTaskScore(task);
+  const score = Math.round(timeScore * 0.62 + priorityScore[task.priority] * 0.38);
   const priorityPenalty: Record<Priority, number> = {
     urgent: 70,
     high: 40,
     medium: 14,
     low: 0,
   };
-  const percent = Math.max(0, Math.min(100, Math.round(timePercent - priorityPenalty[task.priority] * 0.55)));
+  const batteryPercent = Math.max(0, Math.min(100, Math.round(timePercent - priorityPenalty[task.priority] * 0.55)));
+  const tone = score >= 70 || daysLeft < 0 ? "urgent" : score >= 40 ? "watch" : "calm";
 
-  return { percent, tone: getToneFromScore(score, task.deadline) };
-}
-
-function getToneFromScore(score: number, deadline: string): BatteryTone {
-  if (score >= 70 || getDayDiff(deadline) < 0) {
-    return "urgent";
-  }
-  if (score >= 40) {
-    return "watch";
-  }
-  return "calm";
+  return { score, tone, batteryPercent };
 }
 
 function sortActive(tasks: Task[]): Task[] {
+  const urgencyById = new Map(tasks.map((task) => [task.id, getUrgencyState(task)]));
   return [...tasks].sort((a, b) => {
-    const scoreDiff = getTaskScore(b) - getTaskScore(a);
+    const scoreDiff = urgencyById.get(b.id)!.score - urgencyById.get(a.id)!.score;
     if (scoreDiff !== 0) {
       return scoreDiff;
     }
@@ -309,12 +303,14 @@ function renderTasks(): void {
 
   if (sortedActive.length === 0) {
     activeList.append(emptyState("没有待办"));
+    updateTaskOverflowState();
     return;
   }
 
   for (const task of sortedActive) {
     activeList.append(renderActiveTask(task));
   }
+  updateTaskOverflowState();
 }
 
 function emptyState(text: string): HTMLElement {
@@ -325,10 +321,10 @@ function emptyState(text: string): HTMLElement {
 }
 
 function renderActiveTask(task: Task): HTMLElement {
-  const display = getDisplayState(task);
+  const urgency = getUrgencyState(task);
   const item = document.createElement("article");
-  item.className = `task-row battery-${display.tone}`;
-  item.style.setProperty("--battery-scale", String(display.percent / 100));
+  item.className = `task-row battery-${urgency.tone}`;
+  item.style.setProperty("--battery-scale", String(urgency.batteryPercent / 100));
   if (getDayDiff(task.deadline) < 0) {
     item.classList.add("overdue");
   }
@@ -600,11 +596,11 @@ function getCalendarToneByDate(): Map<string, BatteryTone> {
     if (!isValidDateInput(task.deadline)) {
       continue;
     }
-    const score = getTaskScore(task);
+    const urgency = getUrgencyState(task);
     const currentScore = scoreByDate.get(task.deadline);
-    if (currentScore === undefined || score > currentScore) {
-      scoreByDate.set(task.deadline, score);
-      toneByDate.set(task.deadline, getToneFromScore(score, task.deadline));
+    if (currentScore === undefined || urgency.score > currentScore) {
+      scoreByDate.set(task.deadline, urgency.score);
+      toneByDate.set(task.deadline, urgency.tone);
     }
   }
   return toneByDate;
@@ -670,7 +666,16 @@ function bindKeyboardEvents(): void {
   });
 }
 
+function bindResizeEvents(): void {
+  window.addEventListener("resize", updateTaskOverflowState);
+}
+
+function updateTaskOverflowState(): void {
+  tasksView.classList.toggle("has-overflow", activeList.scrollHeight > tasksView.clientHeight + 1);
+}
+
 resetForm();
 bindMainEvents();
 bindKeyboardEvents();
+bindResizeEvents();
 void loadData();

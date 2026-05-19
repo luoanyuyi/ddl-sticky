@@ -311,16 +311,12 @@ where
     let threshold = 36;
 
     let left = monitor_position.x;
-    let top = monitor_position.y;
     let monitor_right = monitor_position.x + monitor_size.width as i32;
-    let monitor_bottom = monitor_position.y + monitor_size.height as i32;
     let right = monitor_right - size.width as i32;
-    let bottom = monitor_bottom - size.height as i32;
     let window_right = position.x + size.width as i32;
-    let window_bottom = position.y + size.height as i32;
 
     let mut x = position.x;
-    let mut y = position.y;
+    let y = position.y;
 
     if (position.x - left).abs() <= threshold {
         x = left;
@@ -328,13 +324,7 @@ where
         x = right;
     }
 
-    if (position.y - top).abs() <= threshold {
-        y = top;
-    } else if (window_bottom - monitor_bottom).abs() <= threshold {
-        y = bottom;
-    }
-
-    if x != position.x || y != position.y {
+    if x != position.x {
         apply(x, y)?;
     }
 

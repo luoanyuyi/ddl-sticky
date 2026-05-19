@@ -124,18 +124,26 @@ function formatDaysText(deadline: string): { prefix: string; number: string; suf
   return { prefix: "剩", number: String(diff), suffix: "天" };
 }
 
-function getBattery(task: Task): { percent: number; tone: BatteryTone } {
+function getDisplayState(task: Task): { percent: number; tone: BatteryTone } {
   const created = task.createdAt ? new Date(task.createdAt) : new Date();
   const createdDay = new Date(created.getFullYear(), created.getMonth(), created.getDate());
   const deadline = parseDate(task.deadline);
   const total = Math.max(1, deadline.getTime() - createdDay.getTime());
   const remaining = deadline.getTime() - startOfToday().getTime();
-  const percent = Math.max(0, Math.min(100, Math.round((remaining / total) * 100)));
+  const timePercent = Math.max(0, Math.min(100, Math.round((remaining / total) * 100)));
+  const priorityPenalty: Record<Priority, number> = {
+    urgent: 75,
+    high: 40,
+    medium: 12,
+    low: 0,
+  };
+  const percent = Math.max(0, timePercent - priorityPenalty[task.priority]);
+  const urgencyScore = Math.max(100 - percent, priorityPenalty[task.priority]);
 
-  if (percent < 30 || getDayDiff(task.deadline) < 0) {
+  if (urgencyScore >= 70 || getDayDiff(task.deadline) < 0) {
     return { percent, tone: "urgent" };
   }
-  if (percent < 60) {
+  if (urgencyScore >= 40) {
     return { percent, tone: "watch" };
   }
   return { percent, tone: "calm" };
@@ -274,10 +282,10 @@ function emptyState(text: string): HTMLElement {
 }
 
 function renderActiveTask(task: Task): HTMLElement {
-  const battery = getBattery(task);
+  const display = getDisplayState(task);
   const item = document.createElement("article");
-  item.className = `task-row battery-${battery.tone}`;
-  item.style.setProperty("--battery-scale", String(battery.percent / 100));
+  item.className = `task-row battery-${display.tone}`;
+  item.style.setProperty("--battery-scale", String(display.percent / 100));
   if (getDayDiff(task.deadline) < 0) {
     item.classList.add("overdue");
   }
@@ -307,17 +315,17 @@ function renderActiveTask(task: Task): HTMLElement {
   const days = formatDaysText(task.deadline);
   const countdown = document.createElement("span");
   countdown.className = "task-days";
-  countdown.append(days.prefix, emphasis(days.number), days.suffix);
+  countdown.append(`${days.prefix}${days.number}${days.suffix}`, priorityBadge(task.priority));
 
   content.append(title, date, countdown);
   item.append(checkbox, content);
   return item;
 }
 
-function emphasis(text: string): HTMLElement {
-  const element = document.createElement("strong");
-  element.className = "days-number";
-  element.textContent = text;
+function priorityBadge(priority: Priority): HTMLElement {
+  const element = document.createElement("span");
+  element.className = "priority-label";
+  element.textContent = priorityMeta[priority].label;
   return element;
 }
 

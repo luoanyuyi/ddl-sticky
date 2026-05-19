@@ -8,6 +8,15 @@
   </head>
   <body>
     <main class="shell">
+      <div class="window-chrome">
+        <div class="drag-zone" data-tauri-drag-region></div>
+        <div class="window-controls" aria-label="窗口控制">
+          <button id="hide-window-button" type="button" aria-label="隐藏">－</button>
+          <button id="maximize-window-button" type="button" aria-label="放大或还原">□</button>
+          <button id="close-window-button" type="button" aria-label="关闭到托盘">×</button>
+        </div>
+      </div>
+
       <section id="tasks-view" class="view view-active" aria-label="待办清单">
         <div id="active-list" class="task-list"></div>
       </section>

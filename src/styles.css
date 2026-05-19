@@ -2,10 +2,14 @@
   --app-font-size: 14px;
   --bg: rgba(252, 252, 253, 0.94);
   --line: rgba(60, 60, 67, 0.12);
-  --text: #1d1d1f;
-  --muted: rgba(60, 60, 67, 0.62);
-  --accent: #0a84ff;
-  --danger: #ff3b30;
+  --line-soft: rgba(60, 60, 67, 0.08);
+  --text: #1f1f1d;
+  --muted: rgba(74, 72, 67, 0.58);
+  --accent: #6f8f88;
+  --calm: #8fa99a;
+  --watch: #c9b476;
+  --urgent: #bd7d75;
+  --battery-empty: rgba(60, 60, 67, 0.13);
   font-family:
     -apple-system,
     BlinkMacSystemFont,
@@ -24,10 +28,14 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  min-width: 0;
+  min-height: 0;
+}
+
 body {
   margin: 0;
-  min-width: 280px;
-  min-height: 100vh;
   overflow: hidden;
   background: transparent;
 }
@@ -47,15 +55,61 @@ button {
   position: relative;
   display: grid;
   min-height: 100vh;
-  grid-template-rows: 1fr 16px;
-  gap: 4px;
+  grid-template-rows: 18px 1fr 16px;
+  gap: 2px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  padding: 10px;
+  padding: 8px 10px 8px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(247, 247, 249, 0.9)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(248, 247, 244, 0.9)),
     var(--bg);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.14);
+}
+
+.window-chrome {
+  position: relative;
+  display: grid;
+  min-height: 18px;
+}
+
+.drag-zone {
+  position: absolute;
+  inset: -8px 42px -2px -10px;
+}
+
+.window-controls {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+
+.shell:hover .window-controls,
+.window-controls:focus-within {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.window-controls button {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(118, 118, 128, 0.1);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.window-controls button:hover {
+  background: rgba(118, 118, 128, 0.18);
+  color: var(--text);
 }
 
 .view {
@@ -70,40 +124,65 @@ button {
 
 .task-list {
   display: grid;
-  gap: 1px;
-  padding: 2px 0 68px;
+  gap: 2px;
+  padding: 0 0 68px;
 }
 
 .task-row {
+  --battery-scale: 1;
   position: relative;
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 20px 1fr;
   align-items: center;
-  min-height: 38px;
+  min-height: 34px;
   gap: 7px;
   border-radius: 9px;
-  padding: 5px 6px;
+  padding: 4px 5px 7px;
+  transform-origin: 50% 50%;
 }
 
 .task-row:hover {
-  background: rgba(0, 0, 0, 0.035);
+  background: rgba(0, 0, 0, 0.025);
 }
 
+.task-row::before,
 .task-row::after {
   position: absolute;
   right: 8px;
-  bottom: 0;
-  left: 35px;
+  bottom: 1px;
+  left: 32px;
   height: 1px;
-  background: var(--line);
+  border-radius: 999px;
   content: "";
+}
+
+.task-row::before {
+  background: var(--battery-empty);
+}
+
+.task-row::after {
+  transform: scaleX(var(--battery-scale));
+  transform-origin: left center;
+  background: var(--calm);
+  transition:
+    width 220ms ease,
+    background 220ms ease;
+}
+
+.task-row.battery-watch::after {
+  background: var(--watch);
+}
+
+.task-row.battery-urgent::after,
+.task-row.overdue::after {
+  background: var(--urgent);
 }
 
 .check-button {
   position: relative;
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid rgba(60, 60, 67, 0.38);
+  width: 15px;
+  height: 15px;
+  border: 1.4px solid rgba(60, 60, 67, 0.38);
   border-radius: 999px;
   background: transparent;
   cursor: pointer;
@@ -113,27 +192,29 @@ button {
   border-color: var(--accent);
 }
 
-.finishing .check-button {
+.task-completing .check-button {
   border-color: var(--accent);
   background: var(--accent);
 }
 
-.finishing .check-button::after {
+.task-completing .check-button::after {
   position: absolute;
   top: 1px;
   left: 5px;
   width: 4px;
   height: 8px;
   border: solid #fff;
-  border-width: 0 1.6px 1.6px 0;
+  border-width: 0 1.5px 1.5px 0;
   content: "";
   transform: rotate(45deg);
 }
 
 .task-content {
-  display: grid;
+  display: flex;
   min-width: 0;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
   padding: 0;
   background: transparent;
   color: inherit;
@@ -142,66 +223,72 @@ button {
 }
 
 .task-title {
-  overflow: hidden;
-  font-weight: 500;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 4em;
+  overflow-wrap: anywhere;
+  font-weight: 520;
+  line-height: 1.28;
 }
 
-.task-meta {
-  display: flex;
-  gap: 5px;
+.task-date {
+  flex: 0 0 auto;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 1.2;
+  font-size: 0.86em;
 }
 
-.pill {
-  display: inline-block;
-}
-
-.priority-pill {
+.task-days {
+  flex: 0 0 auto;
   color: var(--muted);
+  font-size: 0.86em;
 }
 
-.priority-urgent .priority-pill,
-.overdue .countdown-pill {
-  color: var(--danger);
-}
-
-.priority-high .priority-pill {
-  color: #ff9500;
-}
-
-.priority-medium .priority-pill {
+.days-number {
+  margin: 0 1px;
   color: var(--accent);
+  font-size: 1.24em;
+  font-weight: 760;
+  line-height: 1;
 }
 
-.priority-low .priority-pill {
-  color: #34c759;
+.battery-watch .days-number {
+  color: var(--watch);
+}
+
+.battery-urgent .days-number,
+.overdue .days-number {
+  color: var(--urgent);
 }
 
 .task-completing {
-  animation: complete-row 260ms ease forwards;
+  animation: complete-row 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .task-completing .task-title {
   text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  text-decoration-color: rgba(31, 31, 29, 0.42);
+}
+
+.task-completing::after {
+  width: 0;
 }
 
 @keyframes complete-row {
   0% {
+    max-height: 64px;
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
   55% {
-    opacity: 0.72;
-    transform: translateY(3px);
+    max-height: 64px;
+    opacity: 0.74;
+    transform: translateY(4px) scale(0.985);
   }
   100% {
+    max-height: 0;
     opacity: 0;
-    transform: translateY(20px);
+    padding-top: 0;
+    padding-bottom: 0;
+    transform: translateY(12px) scale(0.97);
   }
 }
 
@@ -222,7 +309,7 @@ button {
 
 .add-button {
   border-radius: 999px;
-  background: rgba(10, 132, 255, 0.12);
+  background: rgba(111, 143, 136, 0.14);
   color: var(--accent);
   font-size: 21px;
   line-height: 24px;
@@ -232,7 +319,7 @@ button {
   display: grid;
   place-items: center;
   border-radius: 8px;
-  background: rgba(118, 118, 128, 0.12);
+  background: rgba(118, 118, 128, 0.1);
 }
 
 .calendar-button span {
@@ -255,7 +342,7 @@ button {
 
 .add-button:hover,
 .calendar-button:hover {
-  background: rgba(10, 132, 255, 0.18);
+  background: rgba(111, 143, 136, 0.2);
 }
 
 .status {
@@ -269,12 +356,12 @@ button {
 }
 
 .status.error {
-  color: var(--danger);
+  color: var(--urgent);
 }
 
 .empty-state {
   margin: 0;
-  padding: 64px 12px;
+  padding: 48px 12px;
   color: var(--muted);
   text-align: center;
 }
@@ -329,7 +416,7 @@ button {
 .weekday-row,
 .calendar-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -361,11 +448,11 @@ button {
 }
 
 .day-cell.today {
-  background: rgba(10, 132, 255, 0.11);
+  background: rgba(111, 143, 136, 0.12);
 }
 
 .day-cell.selected {
-  outline: 1.5px solid rgba(10, 132, 255, 0.58);
+  outline: 1.5px solid rgba(111, 143, 136, 0.58);
 }
 
 .day-cell.has-task span {
@@ -374,12 +461,12 @@ button {
 
 .day-cell.priority-urgent small,
 .selected-task.priority-urgent small {
-  color: var(--danger);
+  color: var(--urgent);
 }
 
 .day-cell.priority-high small,
 .selected-task.priority-high small {
-  color: #ff9500;
+  color: var(--watch);
 }
 
 .day-cell.priority-medium small,
@@ -389,7 +476,7 @@ button {
 
 .day-cell.priority-low small,
 .selected-task.priority-low small {
-  color: #34c759;
+  color: var(--calm);
 }
 
 .day-cell.blank {
@@ -492,8 +579,8 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: rgba(10, 132, 255, 0.62);
-  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.12);
+  border-color: rgba(111, 143, 136, 0.62);
+  box-shadow: 0 0 0 3px rgba(111, 143, 136, 0.12);
 }
 
 .form-grid {
@@ -523,8 +610,8 @@ textarea:focus {
 
 .delete-button {
   margin-right: auto;
-  background: rgba(255, 59, 48, 0.1);
-  color: var(--danger);
+  background: rgba(189, 125, 117, 0.12);
+  color: var(--urgent);
 }
 
 .setting-row {

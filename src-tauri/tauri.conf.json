@@ -16,12 +16,12 @@
         "title": "DDL",
         "width": 330,
         "height": 520,
-        "minWidth": 280,
-        "minHeight": 360,
+        "minWidth": 150,
+        "minHeight": 90,
         "resizable": true,
         "alwaysOnTop": false,
-        "decorations": true,
-        "visible": false
+        "decorations": false,
+        "visible": true
       }
     ],
     "security": {

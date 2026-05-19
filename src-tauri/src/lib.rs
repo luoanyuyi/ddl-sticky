@@ -4,18 +4,28 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc,
+        Arc, OnceLock,
     },
     thread,
     time::Duration,
 };
-use tauri::{menu::MenuBuilder, tray::TrayIconBuilder, Emitter, Manager, PhysicalPosition, Window, WindowEvent};
+use tauri::{
+    menu::MenuBuilder, tray::TrayIconBuilder, Emitter, Manager, PhysicalPosition, Window,
+    WindowEvent,
+};
+use windows_sys::Win32::{
+    Foundation::{GetLastError, ERROR_ALREADY_EXISTS},
+    System::Threading::{CreateMutexExW, CREATE_MUTEX_INITIAL_OWNER, SYNCHRONIZATION_SYNCHRONIZE},
+};
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const STORE_FILE: &str = "tasks.json";
 const SETTINGS_FILE: &str = "settings.json";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APP_RUN_NAME: &str = "DDL Sticky";
+const SINGLE_INSTANCE_MUTEX: &str = "Local\\LayYDdlStickySingleInstance";
+
+static INSTANCE_MUTEX: OnceLock<usize> = OnceLock::new();
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -79,7 +89,8 @@ fn load_store(app: tauri::AppHandle) -> Result<Store, String> {
         return Ok(Store::default());
     }
 
-    let content = fs::read_to_string(&path).map_err(|err| format!("Cannot read task data: {err}"))?;
+    let content =
+        fs::read_to_string(&path).map_err(|err| format!("Cannot read task data: {err}"))?;
     if content.trim().is_empty() {
         return Ok(Store::default());
     }
@@ -125,7 +136,8 @@ fn save_settings(app: tauri::AppHandle, settings: AppSettings) -> Result<(), Str
     let content = serde_json::to_string_pretty(&settings)
         .map_err(|err| format!("Cannot serialize settings: {err}"))?;
 
-    fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp settings file: {err}"))?;
+    fs::write(&tmp_path, content)
+        .map_err(|err| format!("Cannot write temp settings file: {err}"))?;
     fs::rename(&tmp_path, &path).map_err(|err| format!("Cannot save settings: {err}"))?;
     set_auto_start(settings.auto_start)?;
     Ok(())
@@ -136,6 +148,34 @@ fn snap_to_edge(window: tauri::WebviewWindow) -> Result<(), String> {
     snap_webview_window(&window)
 }
 
+#[tauri::command]
+fn hide_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|err| format!("Cannot hide window: {err}"))
+}
+
+#[tauri::command]
+fn minimize_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window
+        .minimize()
+        .map_err(|err| format!("Cannot minimize window: {err}"))
+}
+
+#[tauri::command]
+fn toggle_maximize(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window
+        .is_maximized()
+        .map_err(|err| format!("Cannot read maximize state: {err}"))?
+    {
+        window
+            .unmaximize()
+            .map_err(|err| format!("Cannot restore window: {err}"))
+    } else {
+        window
+            .maximize()
+            .map_err(|err| format!("Cannot maximize window: {err}"))
+    }
+}
+
 fn snap_webview_window(window: &tauri::WebviewWindow) -> Result<(), String> {
     snap_position(
         window
@@ -144,10 +184,12 @@ fn snap_webview_window(window: &tauri::WebviewWindow) -> Result<(), String> {
             .or_else(|| window.primary_monitor().ok().flatten())
             .ok_or("Cannot find monitor")?,
         window
-            .outer_position()
+            .inner_position()
+            .or_else(|_| window.outer_position())
             .map_err(|err| format!("Cannot get window position: {err}"))?,
         window
-            .outer_size()
+            .inner_size()
+            .or_else(|_| window.outer_size())
             .map_err(|err| format!("Cannot get window size: {err}"))?,
         |x, y| {
             window
@@ -165,10 +207,12 @@ fn snap_window(window: &Window) -> Result<(), String> {
             .or_else(|| window.primary_monitor().ok().flatten())
             .ok_or("Cannot find monitor")?,
         window
-            .outer_position()
+            .inner_position()
+            .or_else(|_| window.outer_position())
             .map_err(|err| format!("Cannot get window position: {err}"))?,
         window
-            .outer_size()
+            .inner_size()
+            .or_else(|_| window.outer_size())
             .map_err(|err| format!("Cannot get window size: {err}"))?,
         |x, y| {
             window
@@ -189,15 +233,14 @@ where
 {
     let monitor_position = monitor.position();
     let monitor_size = monitor.size();
-    let margin = 0;
-    let threshold = 28;
+    let threshold = 36;
 
-    let left = monitor_position.x + margin;
-    let top = monitor_position.y + margin;
+    let left = monitor_position.x;
+    let top = monitor_position.y;
     let monitor_right = monitor_position.x + monitor_size.width as i32;
     let monitor_bottom = monitor_position.y + monitor_size.height as i32;
-    let right = monitor_right - size.width as i32 - margin;
-    let bottom = monitor_bottom - size.height as i32 - margin;
+    let right = monitor_right - size.width as i32;
+    let bottom = monitor_bottom - size.height as i32;
     let window_right = position.x + size.width as i32;
     let window_bottom = position.y + size.height as i32;
 
@@ -206,13 +249,13 @@ where
 
     if (position.x - left).abs() <= threshold {
         x = left;
-    } else if (window_right - (monitor_right - margin)).abs() <= threshold {
+    } else if (window_right - monitor_right).abs() <= threshold {
         x = right;
     }
 
     if (position.y - top).abs() <= threshold {
         y = top;
-    } else if (window_bottom - (monitor_bottom - margin)).abs() <= threshold {
+    } else if (window_bottom - monitor_bottom).abs() <= threshold {
         y = bottom;
     }
 
@@ -240,8 +283,37 @@ fn set_auto_start(enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn acquire_single_instance() -> bool {
+    let mut name: Vec<u16> = SINGLE_INSTANCE_MUTEX.encode_utf16().collect();
+    name.push(0);
+
+    let handle = unsafe {
+        CreateMutexExW(
+            std::ptr::null(),
+            name.as_ptr(),
+            CREATE_MUTEX_INITIAL_OWNER,
+            SYNCHRONIZATION_SYNCHRONIZE,
+        )
+    };
+    if handle.is_null() {
+        return false;
+    }
+
+    let already_exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    if already_exists {
+        return false;
+    }
+
+    let _ = INSTANCE_MUTEX.set(handle as usize);
+    true
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if !acquire_single_instance() {
+        return;
+    }
+
     let move_generation = Arc::new(AtomicU64::new(0));
 
     tauri::Builder::default()
@@ -265,9 +337,6 @@ pub fn run() {
             }
 
             tray.build(app)?;
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.hide();
-            }
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -316,7 +385,10 @@ pub fn run() {
             save_store,
             load_settings,
             save_settings,
-            snap_to_edge
+            snap_to_edge,
+            hide_window,
+            minimize_window,
+            toggle_maximize
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

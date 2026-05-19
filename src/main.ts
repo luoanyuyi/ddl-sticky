@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import "./styles.css";
 
 type Priority = "low" | "medium" | "high" | "urgent";
+type BatteryTone = "calm" | "watch" | "urgent";
 
 type Task = {
   id: string;
@@ -41,6 +42,9 @@ let selectedCalendarDate = todayString();
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
 const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
+const hideWindowButton = mustQuery<HTMLButtonElement>("#hide-window-button");
+const maximizeWindowButton = mustQuery<HTMLButtonElement>("#maximize-window-button");
+const closeWindowButton = mustQuery<HTMLButtonElement>("#close-window-button");
 const dialog = mustQuery<HTMLDialogElement>("#task-dialog");
 const dialogTitle = mustQuery<HTMLElement>("#dialog-title");
 const closeDialogButton = mustQuery<HTMLButtonElement>("#close-dialog-button");
@@ -89,26 +93,52 @@ function parseDate(value: string): Date {
   return new Date(year, month - 1, day);
 }
 
+function startOfToday(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
 function createId(): string {
   return `${Date.now().toString(36)}-${crypto.randomUUID()}`;
 }
 
 function getDayDiff(deadline: string): number {
-  const target = parseDate(deadline);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+  return Math.round((parseDate(deadline).getTime() - startOfToday().getTime()) / 86_400_000);
 }
 
-function formatCountdown(task: Task): string {
-  const diff = getDayDiff(task.deadline);
-  if (diff === 0) {
-    return "今天";
+function formatDateShort(deadline: string): string {
+  const date = parseDate(deadline);
+  const now = new Date();
+  const monthDay = `${date.getMonth() + 1}.${date.getDate()}`;
+  if (date.getFullYear() === now.getFullYear()) {
+    return monthDay;
   }
-  if (diff > 0) {
-    return `${diff} 天`;
+  return `${String(date.getFullYear()).slice(-2)}.${monthDay}`;
+}
+
+function formatDaysText(deadline: string): { prefix: string; number: string; suffix: string } {
+  const diff = getDayDiff(deadline);
+  if (diff < 0) {
+    return { prefix: "逾期", number: String(Math.abs(diff)), suffix: "天" };
   }
-  return `逾期 ${Math.abs(diff)} 天`;
+  return { prefix: "剩", number: String(diff), suffix: "天" };
+}
+
+function getBattery(task: Task): { percent: number; tone: BatteryTone } {
+  const created = task.createdAt ? new Date(task.createdAt) : new Date();
+  const createdDay = new Date(created.getFullYear(), created.getMonth(), created.getDate());
+  const deadline = parseDate(task.deadline);
+  const total = Math.max(1, deadline.getTime() - createdDay.getTime());
+  const remaining = deadline.getTime() - startOfToday().getTime();
+  const percent = Math.max(0, Math.min(100, Math.round((remaining / total) * 100)));
+
+  if (percent < 30 || getDayDiff(task.deadline) < 0) {
+    return { percent, tone: "urgent" };
+  }
+  if (percent < 60) {
+    return { percent, tone: "watch" };
+  }
+  return { percent, tone: "calm" };
 }
 
 function sortActive(tasks: Task[]): Task[] {
@@ -245,8 +275,10 @@ function emptyState(text: string): HTMLElement {
 }
 
 function renderActiveTask(task: Task): HTMLElement {
+  const battery = getBattery(task);
   const item = document.createElement("article");
-  item.className = `task-row priority-${task.priority}`;
+  item.className = `task-row battery-${battery.tone}`;
+  item.style.setProperty("--battery-scale", String(battery.percent / 100));
   if (getDayDiff(task.deadline) < 0) {
     item.classList.add("overdue");
   }
@@ -265,26 +297,27 @@ function renderActiveTask(task: Task): HTMLElement {
   content.className = "task-content";
   content.addEventListener("click", () => openEditDialog(task.id));
 
-  const titleLine = document.createElement("span");
-  titleLine.className = "task-title";
-  titleLine.textContent = task.title;
+  const title = document.createElement("span");
+  title.className = "task-title";
+  title.textContent = task.title;
 
-  const meta = document.createElement("span");
-  meta.className = "task-meta";
-  meta.append(
-    textBadge(priorityMeta[task.priority].label, "priority-pill"),
-    textBadge(task.deadline, "date-pill"),
-    textBadge(formatCountdown(task), "countdown-pill"),
-  );
+  const date = document.createElement("span");
+  date.className = "task-date";
+  date.textContent = formatDateShort(task.deadline);
 
-  content.append(titleLine, meta);
+  const days = formatDaysText(task.deadline);
+  const countdown = document.createElement("span");
+  countdown.className = "task-days";
+  countdown.append(days.prefix, emphasis(days.number), days.suffix);
+
+  content.append(title, date, countdown);
   item.append(checkbox, content);
   return item;
 }
 
-function textBadge(text: string, className: string): HTMLElement {
-  const element = document.createElement("span");
-  element.className = `pill ${className}`;
+function emphasis(text: string): HTMLElement {
+  const element = document.createElement("strong");
+  element.className = "days-number";
   element.textContent = text;
   return element;
 }
@@ -414,7 +447,7 @@ form.addEventListener("submit", (event) => {
   const note = noteInput.value.trim();
 
   if (!title || !deadline) {
-    setStatus("请填写任务名和 DDL", true);
+    setStatus("请填写任务名和日期", true);
     return;
   }
 
@@ -459,6 +492,9 @@ closeCalendarButton.addEventListener("click", () => {
 closeDialogButton.addEventListener("click", closeDialog);
 dialog.addEventListener("close", resetForm);
 closeSettingsButton.addEventListener("click", () => settingsDialog.close());
+hideWindowButton.addEventListener("click", () => void invoke("minimize_window"));
+maximizeWindowButton.addEventListener("click", () => void invoke("toggle_maximize"));
+closeWindowButton.addEventListener("click", () => void invoke("hide_window"));
 
 deleteEditButton.addEventListener("click", () => {
   if (editingId) {
@@ -492,8 +528,8 @@ fontSizeInput.addEventListener("change", () => {
 });
 
 async function completeTask(id: string, row: HTMLElement): Promise<void> {
-  row.classList.add("finishing", "task-completing");
-  await wait(260);
+  row.classList.add("task-completing");
+  await wait(420);
 
   const index = store.active.findIndex((task) => task.id === id);
   if (index === -1) {

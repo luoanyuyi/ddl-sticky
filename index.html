@@ -72,7 +72,10 @@
       <form id="task-form" class="task-form" method="dialog">
         <div class="dialog-head">
           <strong id="dialog-title">添加</strong>
-          <button id="close-dialog-button" class="close-button" type="button" aria-label="关闭">×</button>
+          <div class="dialog-head-actions">
+            <button id="cancel-dialog-button" class="cancel-button" type="button">取消</button>
+            <button class="save-button" type="submit">保存</button>
+          </div>
         </div>
         <input id="title-input" name="title" type="text" placeholder="任务名称" autocomplete="off" required />
         <div class="form-grid">
@@ -86,7 +89,6 @@
         </div>
         <div class="form-actions">
           <button id="delete-edit-button" class="delete-button" type="button" hidden>删除</button>
-          <button class="save-button" type="submit">保存</button>
         </div>
       </form>
     </dialog>

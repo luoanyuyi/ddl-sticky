@@ -4,6 +4,7 @@ import "./styles.css";
 
 type Priority = "low" | "medium" | "high" | "urgent";
 type BatteryTone = "calm" | "watch" | "urgent";
+type LayoutMode = "task" | "calendar";
 
 type UrgencyState = {
   score: number;
@@ -40,6 +41,20 @@ const priorityMeta: Record<Priority, { rank: number }> = {
   low: { rank: 3 },
 };
 
+const PRIORITY_SCORE: Record<Priority, number> = {
+  urgent: 100,
+  high: 68,
+  medium: 34,
+  low: 0,
+};
+
+const PRIORITY_PENALTY: Record<Priority, number> = {
+  urgent: 70,
+  high: 40,
+  medium: 14,
+  low: 0,
+};
+
 let store: Store = { active: [], history: [] };
 let settings: AppSettings = { fontSize: 14, autoStart: false };
 let editingId: string | null = null;
@@ -48,9 +63,9 @@ let selectedCalendarDate: string | null = null;
 let dailyRefreshTimer: number | null = null;
 let layoutLocked = false;
 let scrollHideTimer: number | null = null;
+let scrollFramePending = false;
 let currentLayoutMode: LayoutMode = "task";
-
-type LayoutMode = "task" | "calendar";
+const urgencyCache = new Map<string, UrgencyState>();
 
 const addButton = mustQuery<HTMLButtonElement>("#add-button");
 const calendarButton = mustQuery<HTMLButtonElement>("#calendar-button");
@@ -115,7 +130,7 @@ function startOfToday(): Date {
 }
 
 function createId(): string {
-  return `${Date.now().toString(36)}-${crypto.randomUUID()}`;
+  return crypto.randomUUID();
 }
 
 function getDayDiff(deadline: string): number {
@@ -140,14 +155,8 @@ function formatDaysText(deadline: string): { prefix: string; number: string; suf
   return { prefix: "剩", number: String(diff), suffix: "天" };
 }
 
-function getUrgencyState(task: Task): UrgencyState {
+function computeUrgency(task: Task): UrgencyState {
   const daysLeft = getDayDiff(task.deadline);
-  const priorityScore: Record<Priority, number> = {
-    urgent: 100,
-    high: 68,
-    medium: 34,
-    low: 0,
-  };
   const timeScore =
     daysLeft < 0 ? 100 :
     daysLeft === 0 ? 96 :
@@ -163,23 +172,25 @@ function getUrgencyState(task: Task): UrgencyState {
   const total = Math.max(1, deadline.getTime() - createdDay.getTime());
   const remaining = deadline.getTime() - startOfToday().getTime();
   const timePercent = Math.max(0, Math.min(100, Math.round((remaining / total) * 100)));
-  const score = Math.round(timeScore * 0.62 + priorityScore[task.priority] * 0.38);
-  const priorityPenalty: Record<Priority, number> = {
-    urgent: 70,
-    high: 40,
-    medium: 14,
-    low: 0,
-  };
-  const batteryPercent = Math.max(0, Math.min(100, Math.round(timePercent - priorityPenalty[task.priority] * 0.55)));
+  const score = Math.round(timeScore * 0.62 + PRIORITY_SCORE[task.priority] * 0.38);
+  const batteryPercent = Math.max(0, Math.min(100, Math.round(timePercent - PRIORITY_PENALTY[task.priority] * 0.55)));
   const tone = score >= 70 || daysLeft < 0 ? "urgent" : score >= 40 ? "watch" : "calm";
 
   return { score, tone, batteryPercent };
 }
 
+function getUrgencyState(task: Task): UrgencyState {
+  let cached = urgencyCache.get(task.id);
+  if (!cached) {
+    cached = computeUrgency(task);
+    urgencyCache.set(task.id, cached);
+  }
+  return cached;
+}
+
 function sortActive(tasks: Task[]): Task[] {
-  const urgencyById = new Map(tasks.map((task) => [task.id, getUrgencyState(task)]));
   return [...tasks].sort((a, b) => {
-    const scoreDiff = urgencyById.get(b.id)!.score - urgencyById.get(a.id)!.score;
+    const scoreDiff = getUrgencyState(b).score - getUrgencyState(a).score;
     if (scoreDiff !== 0) {
       return scoreDiff;
     }
@@ -260,13 +271,13 @@ function resetForm(): void {
   deleteEditButton.hidden = true;
 }
 
-async function openCreateDialog(): Promise<void> {
+function openCreateDialog(): void {
   resetForm();
   dialog.showModal();
   titleInput.focus();
 }
 
-async function openEditDialog(id: string): Promise<void> {
+function openEditDialog(id: string): void {
   const task = store.active.find((item) => item.id === id);
   if (!task) {
     return;
@@ -290,6 +301,7 @@ function closeDialog(): void {
 }
 
 function renderAll(): void {
+  urgencyCache.clear();
   renderTasks();
   if (!calendarView.hidden) {
     renderCalendar();
@@ -341,7 +353,7 @@ function renderActiveTask(task: Task): HTMLElement {
   const content = document.createElement("button");
   content.type = "button";
   content.className = "task-content";
-  content.addEventListener("click", () => void openEditDialog(task.id));
+  content.addEventListener("click", () => openEditDialog(task.id));
 
   const title = document.createElement("span");
   title.className = "task-title";
@@ -399,6 +411,7 @@ function renderCalendar(): void {
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className = "day-cell";
+    cell.dataset.key = key;
     cell.addEventListener("click", () => selectCalendarDate(key));
 
     const label = document.createElement("span");
@@ -429,8 +442,15 @@ function blankDay(): HTMLElement {
 }
 
 function selectCalendarDate(date: string): void {
+  if (selectedCalendarDate === date) {
+    return;
+  }
+  const previous = selectedCalendarDate;
   selectedCalendarDate = date;
-  renderCalendar();
+  if (previous) {
+    calendarGrid.querySelector(`[data-key="${previous}"]`)?.classList.remove("selected");
+  }
+  calendarGrid.querySelector(`[data-key="${date}"]`)?.classList.add("selected");
   renderSelectedDate();
 }
 
@@ -458,7 +478,7 @@ function renderSelectedDate(): void {
     const item = document.createElement("button");
     item.type = "button";
     item.className = "selected-task";
-    item.addEventListener("click", () => void openEditDialog(task.id));
+    item.addEventListener("click", () => openEditDialog(task.id));
 
     const title = document.createElement("span");
     title.textContent = task.title;
@@ -519,7 +539,7 @@ async function switchWindowLayout(nextMode: LayoutMode): Promise<void> {
   }
 }
 
-async function openSettingsDialog(): Promise<void> {
+function openSettingsDialog(): void {
   applySettings();
   if (!settingsDialog.open) {
     settingsDialog.showModal();
@@ -572,7 +592,7 @@ function bindMainEvents(): void {
     closeDialog();
   });
 
-  addButton.addEventListener("click", () => void openCreateDialog());
+  addButton.addEventListener("click", () => openCreateDialog());
   calendarButton.addEventListener("click", () => void toggleCalendar());
   lockLayoutButton.addEventListener("click", () => void toggleLayoutLock());
   dragZone.addEventListener("pointerdown", (event) => {
@@ -613,7 +633,7 @@ function bindMainEvents(): void {
     void persistSettings().catch((error) => setStatus(String(error), true));
   });
 
-  void listen("open-settings", () => void openSettingsDialog());
+  void listen("open-settings", () => openSettingsDialog());
   prevMonthButton.addEventListener("click", () => {
     calendarBase = new Date(calendarBase.getFullYear(), calendarBase.getMonth() - 1, 1);
     selectedCalendarDate = null;
@@ -695,12 +715,7 @@ function bindKeyboardEvents(): void {
     if (event.key !== "Escape") {
       return;
     }
-
-    if (dialog.open) {
-      closeDialog();
-    } else if (settingsDialog.open) {
-      settingsDialog.close();
-    } else if (!calendarView.hidden) {
+    if (!dialog.open && !settingsDialog.open && !calendarView.hidden) {
       void closeCalendar();
     }
   });
@@ -714,7 +729,13 @@ function bindTaskScrollEvents(): void {
   tasksView.addEventListener(
     "scroll",
     () => {
-      updateTaskOverflowState();
+      if (!scrollFramePending) {
+        scrollFramePending = true;
+        requestAnimationFrame(() => {
+          scrollFramePending = false;
+          updateTaskOverflowState();
+        });
+      }
       taskScrollbar.classList.add("is-visible");
       if (scrollHideTimer !== null) {
         window.clearTimeout(scrollHideTimer);

@@ -103,6 +103,13 @@ impl Default for AppSettings {
     }
 }
 
+fn atomic_write(path: &PathBuf, content: &str) -> Result<(), String> {
+    let tmp_path = path.with_extension("json.tmp");
+    fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp file: {err}"))?;
+    fs::rename(&tmp_path, path).map_err(|err| format!("Cannot save file: {err}"))?;
+    Ok(())
+}
+
 fn data_path(app: &tauri::AppHandle, file_name: &str) -> Result<PathBuf, String> {
     let dir = app
         .path()
@@ -257,13 +264,9 @@ fn save_window_layout_value(
     }
 
     let path = data_path(app, WINDOW_FILE)?;
-    let tmp_path = path.with_extension("json.tmp");
     let content = serde_json::to_string_pretty(&layouts)
         .map_err(|err| format!("Cannot serialize window layout: {err}"))?;
-
-    fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp window file: {err}"))?;
-    fs::rename(&tmp_path, &path).map_err(|err| format!("Cannot save window layout: {err}"))?;
-    Ok(())
+    atomic_write(&path, &content)
 }
 
 fn restore_window_layout(
@@ -378,13 +381,9 @@ fn load_store(app: tauri::AppHandle) -> Result<Store, String> {
 #[tauri::command]
 fn save_store(app: tauri::AppHandle, store: Store) -> Result<(), String> {
     let path = data_path(&app, STORE_FILE)?;
-    let tmp_path = path.with_extension("json.tmp");
     let content = serde_json::to_string_pretty(&store)
         .map_err(|err| format!("Cannot serialize task data: {err}"))?;
-
-    fs::write(&tmp_path, content).map_err(|err| format!("Cannot write temp task file: {err}"))?;
-    fs::rename(&tmp_path, &path).map_err(|err| format!("Cannot save task data: {err}"))?;
-    Ok(())
+    atomic_write(&path, &content)
 }
 
 #[tauri::command]
@@ -405,15 +404,25 @@ fn load_settings(app: tauri::AppHandle) -> Result<AppSettings, String> {
 #[tauri::command]
 fn save_settings(app: tauri::AppHandle, settings: AppSettings) -> Result<(), String> {
     let path = data_path(&app, SETTINGS_FILE)?;
-    let tmp_path = path.with_extension("json.tmp");
+    let previous_auto_start = load_settings_from_path(&path).map(|s| s.auto_start);
     let content = serde_json::to_string_pretty(&settings)
         .map_err(|err| format!("Cannot serialize settings: {err}"))?;
-
-    fs::write(&tmp_path, content)
-        .map_err(|err| format!("Cannot write temp settings file: {err}"))?;
-    fs::rename(&tmp_path, &path).map_err(|err| format!("Cannot save settings: {err}"))?;
-    set_auto_start(settings.auto_start)?;
+    atomic_write(&path, &content)?;
+    if previous_auto_start != Some(settings.auto_start) {
+        set_auto_start(settings.auto_start)?;
+    }
     Ok(())
+}
+
+fn load_settings_from_path(path: &PathBuf) -> Option<AppSettings> {
+    if !path.exists() {
+        return None;
+    }
+    let content = fs::read_to_string(path).ok()?;
+    if content.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str(&content).ok()
 }
 
 #[tauri::command]
@@ -679,20 +688,19 @@ fn acquire_single_instance() -> bool {
     let mut name: Vec<u16> = SINGLE_INSTANCE_MUTEX.encode_utf16().collect();
     name.push(0);
 
-    let handle = unsafe {
-        CreateMutexExW(
+    let (handle, last_error) = unsafe {
+        let h = CreateMutexExW(
             std::ptr::null(),
             name.as_ptr(),
             CREATE_MUTEX_INITIAL_OWNER,
             SYNCHRONIZATION_SYNCHRONIZE,
-        )
+        );
+        (h, GetLastError())
     };
     if handle.is_null() {
         return false;
     }
-
-    let already_exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
-    if already_exists {
+    if last_error == ERROR_ALREADY_EXISTS {
         return false;
     }
 
@@ -800,25 +808,37 @@ pub fn run() {
                     loop {
                         thread::sleep(Duration::from_millis(180));
                         let latest = generation.load(Ordering::Acquire);
-                        if latest == observed {
-                            let _ = snap_window_to_horizontal_edge(&window);
-                            if let Some(webview_window) =
-                                window.app_handle().get_webview_window("main")
-                            {
-                                let mode = current_layout_mode(window.app_handle());
-                                let _ =
-                                    save_window_layout(window.app_handle(), &webview_window, &mode);
-                            }
-                            worker_scheduled.store(false, Ordering::Release);
+                        if latest != observed {
+                            observed = latest;
+                            continue;
+                        }
+
+                        let _ = snap_window_to_horizontal_edge(&window);
+                        if let Some(webview_window) =
+                            window.app_handle().get_webview_window("main")
+                        {
+                            let mode = current_layout_mode(window.app_handle());
+                            let _ = save_window_layout(
+                                window.app_handle(),
+                                &webview_window,
+                                &mode,
+                            );
+                        }
+
+                        worker_scheduled.store(false, Ordering::Release);
+                        let after = generation.load(Ordering::Acquire);
+                        if after == observed {
                             break;
                         }
-                        observed = latest;
+                        if worker_scheduled.swap(true, Ordering::AcqRel) {
+                            break;
+                        }
+                        observed = after;
                     }
                 });
             }
             _ => {}
         })
-        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             load_store,
             save_store,

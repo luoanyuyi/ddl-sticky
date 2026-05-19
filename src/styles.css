@@ -700,3 +700,16 @@ textarea:focus {
   width: 120px;
   accent-color: var(--accent);
 }
+
+.reset-window-button {
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: rgba(111, 143, 136, 0.14);
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.reset-window-button:hover {
+  background: rgba(111, 143, 136, 0.22);
+}

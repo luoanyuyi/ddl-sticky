@@ -68,6 +68,7 @@ const settingsDialog = mustQuery<HTMLDialogElement>("#settings-dialog");
 const closeSettingsButton = mustQuery<HTMLButtonElement>("#close-settings-button");
 const autoStartInput = mustQuery<HTMLInputElement>("#auto-start-input");
 const fontSizeInput = mustQuery<HTMLInputElement>("#font-size-input");
+const resetWindowButton = mustQuery<HTMLButtonElement>("#reset-window-button");
 
 function mustQuery<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -513,6 +514,9 @@ closeSettingsButton.addEventListener("click", () => settingsDialog.close());
 hideWindowButton.addEventListener("click", () => void invoke("minimize_window"));
 maximizeWindowButton.addEventListener("click", () => void invoke("toggle_maximize"));
 closeWindowButton.addEventListener("click", () => void invoke("hide_window"));
+resetWindowButton.addEventListener("click", () => {
+  void invoke("reset_window_position").catch((error) => setStatus(String(error), true));
+});
 
 deleteEditButton.addEventListener("click", () => {
   if (editingId) {

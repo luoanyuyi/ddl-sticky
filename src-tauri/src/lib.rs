@@ -143,9 +143,59 @@ fn restore_window_layout(app: &tauri::AppHandle, window: &WebviewWindow) {
     if let Ok(Some(layout)) = load_window_layout(app) {
         let width = layout.width.clamp(150, 2400);
         let height = layout.height.clamp(90, 1600);
+        let (x, y) = clamp_layout_to_monitor(window, layout.x, layout.y, width, height);
         let _ = window.set_size(PhysicalSize::new(width, height));
-        let _ = window.set_position(PhysicalPosition::new(layout.x, layout.y));
+        let _ = window.set_position(PhysicalPosition::new(x, y));
     }
+}
+
+fn clamp_layout_to_monitor(
+    window: &WebviewWindow,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+) -> (i32, i32) {
+    let Some(monitor) = window.current_monitor().ok().flatten().or_else(|| {
+        window
+            .primary_monitor()
+            .ok()
+            .flatten()
+    }) else {
+        return (x, y);
+    };
+
+    let monitor_position = monitor.position();
+    let monitor_size = monitor.size();
+    let max_x = monitor_position.x + monitor_size.width as i32 - width as i32;
+    let max_y = monitor_position.y + monitor_size.height as i32 - height as i32;
+    let safe_max_x = max_x.max(monitor_position.x);
+    let safe_max_y = max_y.max(monitor_position.y);
+
+    (
+        x.clamp(monitor_position.x, safe_max_x),
+        y.clamp(monitor_position.y, safe_max_y),
+    )
+}
+
+fn center_window_on_monitor(window: &WebviewWindow) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|err| format!("Cannot get current monitor: {err}"))?
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .ok_or("Cannot find monitor")?;
+    let monitor_position = monitor.position();
+    let monitor_size = monitor.size();
+    let size = window
+        .outer_size()
+        .map_err(|err| format!("Cannot get window size: {err}"))?;
+
+    let x = monitor_position.x + ((monitor_size.width as i32 - size.width as i32) / 2).max(0);
+    let y = monitor_position.y + ((monitor_size.height as i32 - size.height as i32) / 2).max(0);
+    window
+        .set_position(PhysicalPosition::new(x, y))
+        .map_err(|err| format!("Cannot center window: {err}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -249,6 +299,13 @@ fn start_window_drag(window: tauri::WebviewWindow) -> Result<(), String> {
     window
         .start_dragging()
         .map_err(|err| format!("Cannot start window drag: {err}"))
+}
+
+#[tauri::command]
+fn reset_window_position(window: tauri::WebviewWindow) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    center_window_on_monitor(&window)?;
+    save_window_layout(&app, &window)
 }
 
 fn snap_webview_window_to_horizontal_edge(window: &tauri::WebviewWindow) -> Result<(), String> {
@@ -456,7 +513,8 @@ pub fn run() {
             hide_window,
             minimize_window,
             toggle_maximize,
-            start_window_drag
+            start_window_drag,
+            reset_window_position
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

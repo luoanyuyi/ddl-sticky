@@ -1,7 +1,115 @@
-# Tauri + Vanilla TS
+# DDL Sticky
 
-This template should help get you started developing with Tauri in vanilla HTML, CSS and Typescript.
+一个轻量级的桌面 DDL（截止日期）待办管理工具，基于 Tauri 2 + TypeScript 构建。
 
-## Recommended IDE Setup
+## 特性
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+- 🎯 **智能紧急度**：根据剩余时间和优先级自动计算任务紧急程度
+- 📅 **日历视图**：快速查看特定日期的待办事项
+- 🔒 **窗口锁定**：防止误操作改变窗口位置和大小
+- 💾 **便携模式**：数据文件与程序同目录，方便备份和迁移
+- 🪶 **轻量高效**：单文件 2.8 MB，基于系统 WebView2
+- 🎨 **简洁界面**：无边框设计，支持拖拽和吸附屏幕边缘
+
+## 下载安装
+
+从 [Releases](https://github.com/luoanyuyi/ddl-sticky/releases) 下载最新版本：
+
+- **便携版**：`DDL Sticky.exe` - 解压即用，数据保存在程序同目录
+- **安装包**：`DDL Sticky_x64-setup.exe` (NSIS) 或 `.msi` - 标准安装，数据保存在 `%APPDATA%`
+
+### 系统要求
+
+- Windows 10/11
+- WebView2 运行时（Win10 1809+ / Win11 已预装）
+
+## 使用说明
+
+### 基本操作
+
+- **添加待办**：点击左上角 `+` 按钮
+- **编辑任务**：点击任务条目
+- **完成任务**：点击右侧圆形勾选框
+- **删除任务**：编辑时点击底部"删除"按钮
+
+### 快捷功能
+
+- **日历**：点击日历图标查看月视图和特定日期的待办
+- **锁定窗口**：点击锁图标防止误拖动/缩放（默认已锁定）
+- **窗口控制**：
+  - 隐藏：点击 `-` 按钮（最小化到托盘）
+  - 放大/还原：点击 `□` 按钮（仅解锁时可用）
+  - 关闭到托盘：点击 `×` 按钮
+- **托盘菜单**：右键托盘图标可显示/隐藏/复位窗口/退出
+
+### 紧急度标识
+
+任务底部的彩色进度条表示剩余时间百分比：
+- 🟢 **绿色（calm）**：时间充裕
+- 🟡 **黄色（watch）**：需要关注
+- 🔴 **红色（urgent）**：紧急或已逾期
+
+## 开发
+
+### 技术栈
+
+- **前端**：TypeScript + Vite
+- **后端**：Rust + Tauri 2
+- **样式**：原生 CSS（无框架）
+
+### 本地构建
+
+```bash
+# 安装依赖
+npm install
+
+# 开发模式
+npm run tauri dev
+
+# 构建生产版本
+npm run tauri build
+```
+
+### 项目结构
+
+```
+ddl-sticky/
+├── src/
+│   ├── main.ts          # 前端主逻辑
+│   └── styles.css       # 样式
+├── src-tauri/
+│   └── src/
+│       └── lib.rs       # Rust 后端
+├── index.html           # 入口页面
+└── package.json
+```
+
+## 数据存储
+
+### 便携版
+
+所有数据保存在 exe 同目录：
+- `tasks.json` - 待办数据
+- `settings.json` - 应用设置
+- `window.json` - 窗口布局
+
+### 安装版
+
+数据保存在 `%APPDATA%\com.layy.ddl-sticky\`
+
+## 配置
+
+### 设置选项
+
+点击托盘菜单"设置"可调整：
+- **开机自启动**：添加到 Windows 启动项
+- **字体大小**：12-18px 可调
+
+## 许可证
+
+MIT License
+
+## 致谢
+
+- [Tauri](https://tauri.app/) - 跨平台桌面应用框架
+- [Vite](https://vitejs.dev/) - 前端构建工具

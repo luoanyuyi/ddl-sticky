@@ -126,11 +126,10 @@ fn atomic_write(path: &Path, content: &str) -> Result<(), String> {
 }
 
 fn data_path(app: &tauri::AppHandle, file_name: &str) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|err| format!("Cannot resolve app data directory: {err}"))?;
-    fs::create_dir_all(&dir).map_err(|err| format!("Cannot create app data directory: {err}"))?;
+    let exe = env::current_exe().map_err(|err| format!("Cannot locate exe: {err}"))?;
+    let dir = exe
+        .parent()
+        .ok_or("Cannot resolve exe directory")?;
     Ok(dir.join(file_name))
 }
 

@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Runtime data & credentials
+token.json
+sync_state.json
+tasks.json
+tasks.json.bak
+settings.json
+window.json
